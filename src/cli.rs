@@ -3,7 +3,9 @@ use crate::detector::rules::RulesConfig;
 use crate::logger::{compute_stats, read_recent_events};
 use crate::paths::AppPaths;
 use crate::purger::{run_purge, run_scan, PurgeOutcome};
-use crate::service::{deploy_and_install_service, query_service_state, uninstall_service};
+use crate::service::{
+    deploy_and_install_service, pause_guard_service, query_service_state, uninstall_service,
+};
 use crate::shield::cert_block::block_cert_from_pe;
 use crate::shield::{
     install_static_shields, is_elevated, query_shield_status, uninstall_static_shields,
@@ -31,6 +33,8 @@ pub enum Commands {
     Ui,
     /// 一键安装永久防线（释放规则 + IFEO + 目录锁 + 注册并启动 ETW 守护服务）
     Install,
+    /// 暂停后台守护服务（保留防线配置，可随时通过 install 或 UI 恢复）
+    Stop,
     /// 一键完整卸载并还原所有本工具写入的证书黑名单、IFEO、目录锁与守护服务
     Uninstall,
     /// 查看守护服务与各层防线运行状态
@@ -90,6 +94,7 @@ pub fn run_cli() -> Result<()> {
     match cli.command {
         Commands::Ui => crate::gui::run_gui(false),
         Commands::Install => cmd_install(&paths, &rules),
+        Commands::Stop => cmd_stop(),
         Commands::Uninstall => cmd_uninstall(&paths),
         Commands::Status => cmd_status(&paths),
         Commands::Scan => cmd_scan(&paths, &rules),
@@ -135,6 +140,13 @@ fn cmd_install(paths: &AppPaths, rules: &RulesConfig) -> Result<()> {
     }
     println!("  - 规则文件: {}", paths.rules_file.display());
     println!("  - 日志目录: {}", paths.logs_dir.display());
+    Ok(())
+}
+
+fn cmd_stop() -> Result<()> {
+    require_admin("stop")?;
+    pause_guard_service()?;
+    println!("[OK] 后台守护服务 (Fuck360Guard) 已暂停。可运行 `fuck-360 install` 重新启动。");
     Ok(())
 }
 

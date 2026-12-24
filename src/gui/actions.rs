@@ -4,7 +4,9 @@ use crate::logger::{compute_stats, read_recent_events, InterceptEvent, LogStats}
 use crate::paths::AppPaths;
 use crate::purger::scanner::ScanReport;
 use crate::purger::{run_purge, run_scan, PurgeOutcome};
-use crate::service::{deploy_and_install_service, query_service_state, uninstall_service};
+use crate::service::{
+    deploy_and_install_service, pause_guard_service, query_service_state, uninstall_service,
+};
 use crate::shield::autostart::{disable_autostart, enable_autostart, is_autostart_enabled};
 use crate::shield::cert_block::block_cert_from_pe;
 use crate::shield::{
@@ -39,6 +41,7 @@ pub enum BgMessage {
         path: PathBuf,
         result: DetectionResult,
     },
+    ReadyToExit,
 }
 
 pub fn collect_snapshot(paths: &AppPaths) -> DashboardSnapshot {
@@ -257,6 +260,27 @@ pub fn spawn_block_cert(
             }
         })();
         send_action_and_refresh(&paths, res, &tx, &ctx);
+    });
+}
+
+pub fn spawn_pause_service(paths: AppPaths, tx: Sender<BgMessage>, ctx: egui::Context) {
+    thread::spawn(move || {
+        let res = (|| -> anyhow::Result<String> {
+            if !is_elevated() {
+                anyhow::bail!("暂停后台服务需要管理员权限。");
+            }
+            pause_guard_service()?;
+            Ok("后台守护服务已暂停（可随时点击「开启防护」恢复运行）。".to_string())
+        })();
+        send_action_and_refresh(&paths, res, &tx, &ctx);
+    });
+}
+
+pub fn spawn_stop_service_and_exit(tx: Sender<BgMessage>, ctx: egui::Context) {
+    thread::spawn(move || {
+        let _ = pause_guard_service();
+        let _ = tx.send(BgMessage::ReadyToExit);
+        ctx.request_repaint();
     });
 }
 

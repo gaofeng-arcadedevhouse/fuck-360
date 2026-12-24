@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// UI 单实例互斥句柄（随进程存活而持有，防止任务栏出现多个重复托盘图标）
+/// UI 单实例互斥句柄（防止重复启动多个托盘图标）
 #[cfg(windows)]
 pub struct SingleInstanceGuard {
     handle: windows::Win32::Foundation::HANDLE,
@@ -18,14 +18,126 @@ impl Drop for SingleInstanceGuard {
 #[cfg(not(windows))]
 pub struct SingleInstanceGuard;
 
-/// 申请单实例锁；如果已有托盘/UI 实例在运行，则将其窗口唤起至前台并返回 None
+/// 查找指定进程（None 表示当前进程）下标题精确匹配的主窗口 HWND（即使窗口处于 SW_HIDE 状态也能找到）
+#[cfg(windows)]
+fn find_window_by_title_and_pid(
+    window_title: &str,
+    target_pid: Option<u32>,
+) -> Option<windows::Win32::Foundation::HWND> {
+    use windows::Win32::Foundation::{BOOL, HWND, LPARAM};
+    use windows::Win32::System::Threading::GetCurrentProcessId;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        EnumWindows, GetWindowTextW, GetWindowThreadProcessId,
+    };
+
+    struct SearchCtx {
+        expected_title: String,
+        expected_pid: Option<u32>,
+        found: Option<HWND>,
+    }
+
+    unsafe extern "system" fn enum_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam.0 as *mut SearchCtx);
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if let Some(exp_pid) = ctx.expected_pid {
+            if pid != exp_pid {
+                return BOOL(1);
+            }
+        }
+        let mut buf = [0u16; 128];
+        let len = GetWindowTextW(hwnd, &mut buf);
+        if len > 0 {
+            let title = String::from_utf16_lossy(&buf[..len as usize]);
+            if title == ctx.expected_title {
+                ctx.found = Some(hwnd);
+                return BOOL(0);
+            }
+        }
+        BOOL(1)
+    }
+
+    let pid = match target_pid {
+        Some(0) => Some(unsafe { GetCurrentProcessId() }),
+        other => other,
+    };
+    let mut search = SearchCtx {
+        expected_title: window_title.to_string(),
+        expected_pid: pid,
+        found: None,
+    };
+    unsafe {
+        let _ = EnumWindows(
+            Some(enum_proc),
+            LPARAM(&mut search as *mut SearchCtx as isize),
+        );
+    }
+    search.found
+}
+
+/// 原生 Win32 直接将本进程隐藏的主窗口恢复显示并置顶聚焦（不依赖 egui 隐藏态刷新循环）
+#[cfg(windows)]
+pub fn show_and_focus_current_window(window_title: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+    };
+
+    if let Some(hwnd) = find_window_by_title_and_pid(window_title, Some(0)) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            if IsIconic(hwnd).as_bool() {
+                let _ = ShowWindow(hwnd, SW_RESTORE);
+            }
+            let _ = BringWindowToTop(hwnd);
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn show_and_focus_current_window(_window_title: &str) {}
+
+/// 原生 Win32 直接将本进程主窗口隐藏至后台托盘
+#[cfg(windows)]
+pub fn hide_current_window(window_title: &str) {
+    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
+
+    if let Some(hwnd) = find_window_by_title_and_pid(window_title, Some(0)) {
+        unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn hide_current_window(_window_title: &str) {}
+
+/// 向本进程主窗口投递原生 WM_CLOSE 消息，使其走完正常退出与托盘图标清理流程
+#[cfg(windows)]
+pub fn post_close_to_current_window(window_title: &str) {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, ShowWindow, SW_SHOW, WM_CLOSE};
+
+    if let Some(hwnd) = find_window_by_title_and_pid(window_title, Some(0)) {
+        unsafe {
+            // 确保 winit 收到退出事件并正常释放 TrayIcon（消除任务栏残留图标）
+            let _ = ShowWindow(hwnd, SW_SHOW);
+            let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+#[cfg(not(windows))]
+pub fn post_close_to_current_window(_window_title: &str) {}
+
+/// 申请单实例锁；如果已有托盘/UI 实例在运行，则用原生 Win32 将其隐藏窗口唤起至前台
 #[cfg(windows)]
 pub fn acquire_single_instance_or_focus(window_title: &str) -> Option<SingleInstanceGuard> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
     use windows::Win32::System::Threading::CreateMutexW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        FindWindowW, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
+        BringWindowToTop, IsIconic, SetForegroundWindow, ShowWindow, SW_RESTORE, SW_SHOW,
     };
 
     let mutex_name: Vec<u16> = "Local\\Fuck360ControlPanelSingleInstance"
@@ -40,18 +152,17 @@ pub fn acquire_single_instance_or_focus(window_title: &str) -> Option<SingleInst
     };
 
     if unsafe { GetLastError() } == ERROR_ALREADY_EXISTS {
-        let title_w: Vec<u16> = window_title
-            .encode_utf16()
-            .chain(std::iter::once(0))
-            .collect();
-        unsafe {
-            if let Ok(hwnd) = FindWindowW(PCWSTR::null(), PCWSTR(title_w.as_ptr())) {
-                if !hwnd.0.is_null() {
-                    let _ = ShowWindow(hwnd, SW_SHOW);
+        if let Some(hwnd) = find_window_by_title_and_pid(window_title, None) {
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_SHOW);
+                if IsIconic(hwnd).as_bool() {
                     let _ = ShowWindow(hwnd, SW_RESTORE);
-                    let _ = SetForegroundWindow(hwnd);
                 }
+                let _ = BringWindowToTop(hwnd);
+                let _ = SetForegroundWindow(hwnd);
             }
+        }
+        unsafe {
             let _ = CloseHandle(handle);
         }
         return None;

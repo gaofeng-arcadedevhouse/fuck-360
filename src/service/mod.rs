@@ -116,6 +116,11 @@ pub fn stop_service(_name: &str) -> Result<()> {
     Ok(())
 }
 
+/// 暂停本工具后台守护服务（保留防线配置，可随时恢复）
+pub fn pause_guard_service() -> Result<()> {
+    stop_service(SERVICE_NAME)
+}
+
 #[cfg(windows)]
 pub fn uninstall_service() -> Result<()> {
     use windows_service::service::ServiceAccess;

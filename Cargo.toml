@@ -1,6 +1,6 @@
 [package]
 name = "fuck-360"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2021"
 description = "轻量级 Rust Windows 常驻防护与清理工具：永久拦截 360 全系软件安装并支持已安装后一键彻底清除"
 license-file = "LICENSE"
