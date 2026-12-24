@@ -84,6 +84,12 @@ pub enum Commands {
         #[arg(long)]
         init: bool,
     },
+    /// 检查 GitHub 最新 Release 并自动校验 SHA-256 在线升级
+    Update {
+        /// 仅检查是否有新版本，不执行下载替换
+        #[arg(long)]
+        check_only: bool,
+    },
 }
 
 pub fn run_cli() -> Result<()> {
@@ -108,6 +114,7 @@ pub fn run_cli() -> Result<()> {
         Commands::Inspect { path } => cmd_inspect(&path, &rules),
         Commands::BlockCert { path } => cmd_block_cert(&paths, &path),
         Commands::Rules { init } => cmd_rules(&paths, &rules, init),
+        Commands::Update { check_only } => cmd_update(&paths, check_only),
     }
 }
 
@@ -434,5 +441,26 @@ fn cmd_rules(paths: &AppPaths, rules: &RulesConfig, init: bool) -> Result<()> {
         "  - 白名单保护词      : {} 条",
         rules.whitelist_keywords.len()
     );
+    Ok(())
+}
+
+fn cmd_update(paths: &AppPaths, check_only: bool) -> Result<()> {
+    println!("正在查询 GitHub 最新版本...");
+    let info = crate::updater::check_for_updates()?;
+    if !info.has_update {
+        println!("[OK] 当前已是最新版本 (v{})。", info.current_version);
+        return Ok(());
+    }
+    println!(
+        "发现新版本: {}（当前 v{}）",
+        info.latest_tag, info.current_version
+    );
+    if check_only {
+        return Ok(());
+    }
+    require_admin("update")?;
+    println!("正在下载并校验 {} 更新包...", info.latest_tag);
+    crate::updater::download_and_apply_update(paths, &info.latest_tag)?;
+    println!("[OK] 更新已完成，正在重启新版守护服务与控制面板。");
     Ok(())
 }

@@ -14,6 +14,7 @@ use crate::shield::{
     ShieldStatusReport,
 };
 use crate::state::ShieldState;
+use crate::updater::{check_for_updates, download_and_apply_update, UpdateInfo};
 use eframe::egui;
 use std::path::PathBuf;
 use std::sync::mpsc::Sender;
@@ -40,6 +41,10 @@ pub enum BgMessage {
     InspectFinished {
         path: PathBuf,
         result: DetectionResult,
+    },
+    UpdateChecked {
+        result: Result<UpdateInfo, String>,
+        silent: bool,
     },
     ReadyToExit,
 }
@@ -280,6 +285,43 @@ pub fn spawn_stop_service_and_exit(tx: Sender<BgMessage>, ctx: egui::Context) {
     thread::spawn(move || {
         let _ = pause_guard_service();
         let _ = tx.send(BgMessage::ReadyToExit);
+        ctx.request_repaint();
+    });
+}
+
+pub fn spawn_check_update(silent: bool, tx: Sender<BgMessage>, ctx: egui::Context) {
+    thread::spawn(move || {
+        let res = check_for_updates().map_err(|e| e.to_string());
+        let _ = tx.send(BgMessage::UpdateChecked {
+            result: res,
+            silent,
+        });
+        ctx.request_repaint();
+    });
+}
+
+pub fn spawn_apply_update(
+    paths: AppPaths,
+    target_tag: String,
+    tx: Sender<BgMessage>,
+    ctx: egui::Context,
+) {
+    thread::spawn(move || {
+        match download_and_apply_update(&paths, &target_tag) {
+            Ok(()) => {
+                let _ = tx.send(BgMessage::ActionDone {
+                    ok: true,
+                    message: format!("新版本 {target_tag} 下载校验成功，正在重启切换到新版本..."),
+                });
+                let _ = tx.send(BgMessage::ReadyToExit);
+            }
+            Err(e) => {
+                let _ = tx.send(BgMessage::ActionDone {
+                    ok: false,
+                    message: format!("自动更新失败：{e}"),
+                });
+            }
+        }
         ctx.request_repaint();
     });
 }

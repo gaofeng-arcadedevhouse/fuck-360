@@ -11,6 +11,7 @@ pub enum TrayCommand {
     StartGuard,
     PauseGuard,
     TriggerScan,
+    CheckUpdate,
     QuitTrayOnly,
     StopGuardAndExit,
 }
@@ -47,6 +48,7 @@ impl TrayController {
         let item_start = MenuItem::new("开启 / 恢复后台防护", true, None);
         let item_pause = MenuItem::new("暂停后台防护服务", true, None);
         let item_scan = MenuItem::new("立即全盘扫描", true, None);
+        let item_update = MenuItem::new("检查版本更新", true, None);
         let item_quit_tray = MenuItem::new("仅退出托盘（保持后台防护）", true, None);
         let item_stop_exit = MenuItem::new("停止服务并彻底退出", true, None);
 
@@ -54,6 +56,7 @@ impl TrayController {
         let id_start = item_start.id().clone();
         let id_pause = item_pause.id().clone();
         let id_scan = item_scan.id().clone();
+        let id_update = item_update.id().clone();
         let id_quit_tray = item_quit_tray.id().clone();
         let id_stop_exit = item_stop_exit.id().clone();
 
@@ -63,6 +66,7 @@ impl TrayController {
         let _ = menu.append(&item_start);
         let _ = menu.append(&item_pause);
         let _ = menu.append(&item_scan);
+        let _ = menu.append(&item_update);
         let _ = menu.append(&PredefinedMenuItem::separator());
         let _ = menu.append(&item_quit_tray);
         let _ = menu.append(&item_stop_exit);
@@ -119,6 +123,10 @@ impl TrayController {
                 show_and_focus_current_window(WINDOW_TITLE);
                 let _ = tx.send(TrayCommand::TriggerScan);
                 ctx.request_repaint();
+            } else if event.id == id_update {
+                show_and_focus_current_window(WINDOW_TITLE);
+                let _ = tx.send(TrayCommand::CheckUpdate);
+                ctx.request_repaint();
             } else if event.id == id_quit_tray {
                 ALLOW_PROCESS_EXIT.store(true, Ordering::SeqCst);
                 let _ = tx.send(TrayCommand::QuitTrayOnly);
@@ -141,6 +149,7 @@ impl TrayController {
                 item_start,
                 item_pause,
                 item_scan,
+                item_update,
                 item_quit_tray,
                 item_stop_exit,
             ],

@@ -5,9 +5,10 @@ pub mod tray;
 
 use crate::detector::DetectionResult;
 use crate::gui::actions::{
-    collect_snapshot, spawn_block_cert, spawn_inspect, spawn_install, spawn_pause_service,
-    spawn_purge, spawn_refresh, spawn_scan, spawn_stop_service_and_exit, spawn_toggle_autostart,
-    spawn_uninstall, BgMessage, DashboardSnapshot,
+    collect_snapshot, spawn_apply_update, spawn_block_cert, spawn_check_update, spawn_inspect,
+    spawn_install, spawn_pause_service, spawn_purge, spawn_refresh, spawn_scan,
+    spawn_stop_service_and_exit, spawn_toggle_autostart, spawn_uninstall, BgMessage,
+    DashboardSnapshot,
 };
 use crate::gui::tabs::{
     render_logs_view, render_metric_card, render_notice_pill, render_scan_result_card, LogFilter,
@@ -21,6 +22,7 @@ use crate::gui::theme::{
 use crate::gui::tray::{TrayCommand, TrayController, ALLOW_PROCESS_EXIT};
 use crate::paths::AppPaths;
 use crate::purger::scanner::ScanReport;
+use crate::updater::UpdateInfo;
 use crate::win_ux::{
     acquire_single_instance_or_focus, hide_current_window, open_folder_in_explorer,
     post_close_to_current_window, relaunch_as_admin, show_and_focus_current_window,
@@ -72,7 +74,12 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
             let logo = load_logo_texture(&cc.egui_ctx);
             let (tray_tx, tray_rx) = mpsc::channel();
             let tray = TrayController::start(cc.egui_ctx.clone(), tray_tx);
-            Ok(Box::new(GuardApp::new(logo, tray, tray_rx)))
+            Ok(Box::new(GuardApp::new(
+                logo,
+                tray,
+                tray_rx,
+                cc.egui_ctx.clone(),
+            )))
         }),
     )
     .map_err(|e| anyhow::anyhow!("启动图形控制面板失败: {e}"))
@@ -91,6 +98,9 @@ struct GuardApp {
     log_filter: LogFilter,
     minimize_to_tray_on_close: bool,
     busy: bool,
+    checking_update: bool,
+    applying_update: bool,
+    update_info: Option<UpdateInfo>,
     notice: Option<(bool, String)>,
     confirm_purge_open: bool,
     confirm_uninstall_open: bool,
@@ -105,11 +115,15 @@ impl GuardApp {
         logo: Option<TextureHandle>,
         tray: Option<TrayController>,
         tray_rx: Receiver<TrayCommand>,
+        ctx: egui::Context,
     ) -> Self {
         ALLOW_PROCESS_EXIT.store(false, Ordering::SeqCst);
         let paths = AppPaths::default_paths();
         let snapshot = collect_snapshot(&paths);
         let (tx, rx) = mpsc::channel();
+
+        // 启动后后台静默检查一次是否有新版本（无打扰，仅在有新版本时点亮侧边栏升级按钮）
+        spawn_check_update(true, tx.clone(), ctx);
 
         Self {
             paths,
@@ -124,6 +138,9 @@ impl GuardApp {
             log_filter: LogFilter::All,
             minimize_to_tray_on_close: true,
             busy: false,
+            checking_update: true,
+            applying_update: false,
+            update_info: None,
             notice: None,
             confirm_purge_open: false,
             confirm_uninstall_open: false,
@@ -144,6 +161,7 @@ impl GuardApp {
                 BgMessage::ActionDone { ok, message } => {
                     self.notice = Some((ok, message));
                     self.busy = false;
+                    self.applying_update = false;
                 }
                 BgMessage::ScanFinished(rep) => {
                     self.scan_report = Some(rep);
@@ -152,6 +170,33 @@ impl GuardApp {
                 BgMessage::InspectFinished { path, result } => {
                     self.inspect_input = path.to_string_lossy().to_string();
                     self.inspect_result = Some((path, result));
+                }
+                BgMessage::UpdateChecked { result, silent } => {
+                    self.checking_update = false;
+                    match result {
+                        Ok(info) => {
+                            if info.has_update {
+                                self.notice = Some((
+                                    true,
+                                    format!(
+                                        "发现新版本 {}（当前 v{}），点击左下角「立即更新」即可一键升级。",
+                                        info.latest_tag, info.current_version
+                                    ),
+                                ));
+                            } else if !silent {
+                                self.notice = Some((
+                                    true,
+                                    format!("当前已是最新版本（v{}）。", info.current_version),
+                                ));
+                            }
+                            self.update_info = Some(info);
+                        }
+                        Err(err) => {
+                            if !silent {
+                                self.notice = Some((false, format!("检查更新失败：{err}")));
+                            }
+                        }
+                    }
                 }
                 BgMessage::ReadyToExit => {
                     ALLOW_PROCESS_EXIT.store(true, Ordering::SeqCst);
@@ -179,6 +224,11 @@ impl GuardApp {
                     self.page = NavPage::Cleaner;
                     self.busy = true;
                     spawn_scan(self.paths.clone(), self.tx.clone(), ctx.clone());
+                }
+                TrayCommand::CheckUpdate => {
+                    self.checking_update = true;
+                    self.notice = Some((true, "正在连接 GitHub 检查最新版本...".into()));
+                    spawn_check_update(false, self.tx.clone(), ctx.clone());
                 }
                 TrayCommand::QuitTrayOnly | TrayCommand::StopGuardAndExit => {
                     ALLOW_PROCESS_EXIT.store(true, Ordering::SeqCst);
@@ -256,9 +306,12 @@ impl GuardApp {
         );
         self.nav_button(ui, NavPage::Settings, "设置", None);
 
-        // 严格正向推至底部，杜绝 bottom_up 造成内容上下颠倒
-        let remain = (ui.available_height() - 40.0).max(12.0);
+        // 严格正向推至底部，依次放置「检查更新 / 立即更新」与「停止服务并退出」
+        let remain = (ui.available_height() - 80.0).max(12.0);
         ui.add_space(remain);
+
+        self.render_sidebar_update_button(ui, ctx);
+        ui.add_space(6.0);
 
         let quit_btn =
             egui::Button::new(RichText::new("停止服务并退出").size(12.5).color(DANGER_RED))
@@ -271,6 +324,56 @@ impl GuardApp {
             self.busy = true;
             self.notice = Some((true, "正在停止后台守护服务并退出...".into()));
             spawn_stop_service_and_exit(self.tx.clone(), ctx.clone());
+        }
+    }
+
+    fn render_sidebar_update_button(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let has_new = self
+            .update_info
+            .as_ref()
+            .filter(|i| i.has_update)
+            .map(|i| i.latest_tag.clone());
+
+        let enabled = !self.busy && !self.checking_update && !self.applying_update;
+        if let Some(tag) = has_new {
+            let label = if self.applying_update {
+                "正在下载更新...".to_string()
+            } else {
+                format!("立即更新 {tag}")
+            };
+            let btn = egui::Button::new(
+                RichText::new(label)
+                    .size(12.5)
+                    .strong()
+                    .color(Color32::WHITE),
+            )
+            .fill(BRAND_BLUE)
+            .rounding(Rounding::same(7.0))
+            .min_size(Vec2::new(ui.available_width(), 34.0));
+
+            if ui.add_enabled(enabled, btn).clicked() {
+                self.applying_update = true;
+                self.busy = true;
+                self.notice = Some((true, format!("正在下载并校验 {tag} 更新包...")));
+                spawn_apply_update(self.paths.clone(), tag, self.tx.clone(), ctx.clone());
+            }
+        } else {
+            let label = if self.checking_update {
+                "检查更新中..."
+            } else {
+                "检查更新"
+            };
+            let btn = egui::Button::new(RichText::new(label).size(12.5).color(INK_PRIMARY))
+                .fill(SURFACE)
+                .stroke(Stroke::new(1.0_f32, BORDER))
+                .rounding(Rounding::same(7.0))
+                .min_size(Vec2::new(ui.available_width(), 34.0));
+
+            if ui.add_enabled(enabled, btn).clicked() {
+                self.checking_update = true;
+                self.notice = Some((true, "正在连接 GitHub 检查最新版本...".into()));
+                spawn_check_update(false, self.tx.clone(), ctx.clone());
+            }
         }
     }
 
@@ -719,6 +822,89 @@ impl GuardApp {
     }
 
     fn render_settings_page(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        card_frame().show(ui, |ui| {
+            let total_w = ui.available_width();
+            let has_new = self
+                .update_info
+                .as_ref()
+                .filter(|i| i.has_update)
+                .map(|i| i.latest_tag.clone());
+            let right_w = if has_new.is_some() { 206.0 } else { 104.0 };
+            let left_w = (total_w - right_w - 16.0).max(180.0);
+
+            ui.horizontal(|ui| {
+                ui.allocate_ui_with_layout(
+                    Vec2::new(left_w, 40.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        ui.label(
+                            RichText::new(format!(
+                                "版本与在线更新（当前 v{}）",
+                                env!("CARGO_PKG_VERSION")
+                            ))
+                            .size(14.5)
+                            .strong(),
+                        );
+                        ui.add_space(2.0);
+                        let desc = match &self.update_info {
+                            Some(info) if info.has_update => {
+                                format!(
+                                    "发现新版本 {}，支持自动校验 SHA-256 并热替换重启。",
+                                    info.latest_tag
+                                )
+                            }
+                            Some(info) => {
+                                format!("当前已是最新正式版（最新 {}）。", info.latest_tag)
+                            }
+                            None => {
+                                "支持一键从 GitHub Releases 检查并自动升级到最新版本。".to_string()
+                            }
+                        };
+                        ui.label(RichText::new(desc).size(12.0).color(INK_SECONDARY));
+                    },
+                );
+
+                ui.allocate_ui_with_layout(
+                    Vec2::new(right_w, 40.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        let enabled = !self.busy && !self.checking_update && !self.applying_update;
+                        if let Some(tag) = has_new {
+                            let up_btn = egui::Button::new(
+                                RichText::new("立即升级").size(12.5).color(Color32::WHITE),
+                            )
+                            .fill(BRAND_BLUE)
+                            .min_size(Vec2::new(92.0, 32.0));
+                            if ui.add_enabled(enabled, up_btn).clicked() {
+                                self.applying_update = true;
+                                self.busy = true;
+                                self.notice = Some((true, format!("正在下载并校验 {tag} ...")));
+                                spawn_apply_update(
+                                    self.paths.clone(),
+                                    tag,
+                                    self.tx.clone(),
+                                    ctx.clone(),
+                                );
+                            }
+                        }
+
+                        let chk_btn = egui::Button::new(if self.checking_update {
+                            "检查中..."
+                        } else {
+                            "检查更新"
+                        })
+                        .min_size(Vec2::new(92.0, 32.0));
+                        if ui.add_enabled(enabled, chk_btn).clicked() {
+                            self.checking_update = true;
+                            self.notice = Some((true, "正在连接 GitHub 检查最新版本...".into()));
+                            spawn_check_update(false, self.tx.clone(), ctx.clone());
+                        }
+                    },
+                );
+            });
+        });
+
+        ui.add_space(12.0);
         card_frame().show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.label(RichText::new("常规与托盘").size(14.5).strong());

@@ -10,11 +10,13 @@ mod purger;
 mod service;
 mod shield;
 mod state;
+mod updater;
 mod win_ux;
 
 use anyhow::Result;
 
 fn main() -> Result<()> {
+    updater::cleanup_old_binaries(&paths::AppPaths::default_paths());
     let args: Vec<String> = std::env::args().collect();
 
     // 1. 无参数启动（直接双击 fuck-360.exe）：自动请求 UAC 提权后打开原生控制面板与系统托盘

@@ -1,0 +1,241 @@
+use crate::detector::pe_meta::compute_file_sha256;
+use crate::paths::AppPaths;
+use crate::service::pause_guard_service;
+use crate::shield::is_elevated;
+use anyhow::{anyhow, bail, Context, Result};
+use serde::Deserialize;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+pub const GITHUB_REPO: &str = "gaofeng-arcadedevhouse/fuck-360";
+pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Debug, Clone)]
+pub struct UpdateInfo {
+    pub current_version: String,
+    pub latest_tag: String,
+    pub has_update: bool,
+}
+
+#[derive(Deserialize)]
+struct GithubReleaseResp {
+    tag_name: String,
+}
+
+/// 启动时静默清理上一次自更新重命名遗留的 .exe.old 文件
+pub fn cleanup_old_binaries(paths: &AppPaths) {
+    if let Ok(cur) = std::env::current_exe() {
+        let old = old_backup_path(&cur);
+        if old.exists() {
+            let _ = fs::remove_file(old);
+        }
+    }
+    let installed_old = old_backup_path(&paths.install_exe);
+    if installed_old.exists() {
+        let _ = fs::remove_file(installed_old);
+    }
+}
+
+fn old_backup_path(exe: &Path) -> PathBuf {
+    let mut s = exe.as_os_str().to_os_string();
+    s.push(".old");
+    PathBuf::from(s)
+}
+
+/// 解析类似 "v0.5.0" 或 "0.5.0" 的语义化版本号
+pub fn parse_semver(ver: &str) -> Option<(u32, u32, u32)> {
+    let clean = ver.trim().trim_start_matches(['v', 'V']);
+    let core = clean.split(['-', '+']).next()?;
+    let mut parts = core.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next().unwrap_or("0").parse().ok()?;
+    let patch = parts.next().unwrap_or("0").parse().ok()?;
+    Some((major, minor, patch))
+}
+
+pub fn is_newer_version(current: &str, latest: &str) -> bool {
+    match (parse_semver(current), parse_semver(latest)) {
+        (Some(cur), Some(lat)) => lat > cur,
+        _ => false,
+    }
+}
+
+fn build_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .timeout_connect(Duration::from_secs(8))
+        .timeout_read(Duration::from_secs(30))
+        .user_agent(&format!("fuck-360/{CURRENT_VERSION}"))
+        .build()
+}
+
+/// 查询 GitHub 最新 Release（优先 REST API，遇匿名限流时自动回退重定向 URL 解析）
+pub fn check_for_updates() -> Result<UpdateInfo> {
+    let agent = build_agent();
+    let api_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
+
+    let latest_tag = match agent.get(&api_url).call() {
+        Ok(resp) => {
+            let body: GithubReleaseResp =
+                resp.into_json().context("解析 GitHub Release JSON 失败")?;
+            body.tag_name
+        }
+        Err(_) => fetch_tag_via_redirect(&agent)?,
+    };
+
+    let latest_version = latest_tag.trim().trim_start_matches(['v', 'V']);
+    let has_update = is_newer_version(CURRENT_VERSION, latest_version);
+
+    Ok(UpdateInfo {
+        current_version: CURRENT_VERSION.to_string(),
+        latest_tag,
+        has_update,
+    })
+}
+
+fn fetch_tag_via_redirect(agent: &ureq::Agent) -> Result<String> {
+    let url = format!("https://github.com/{GITHUB_REPO}/releases/latest");
+    let resp = agent
+        .get(&url)
+        .call()
+        .map_err(|e| anyhow!("连接 GitHub 检查更新失败: {e}"))?;
+    let final_url = resp.get_url();
+    let tag = final_url
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty() && *s != "latest" && *s != "releases")
+        .ok_or_else(|| anyhow!("当前仓库暂无已发布的 Release"))?;
+    Ok(tag.to_string())
+}
+
+/// 下载指定 Release tag 的新版二进制，校验 SHA-256，执行 Windows 热替换并异步重启新版服务与面板
+pub fn download_and_apply_update(paths: &AppPaths, target_tag: &str) -> Result<()> {
+    if !is_elevated() {
+        bail!("在线更新需要管理员权限，请先点击「获取管理员权限」按钮。");
+    }
+
+    let agent = build_agent();
+    let base = format!("https://github.com/{GITHUB_REPO}/releases/download/{target_tag}");
+    let exe_url = format!("{base}/fuck-360.exe");
+    let sha_url = format!("{base}/fuck-360.exe.sha256");
+
+    let tmp_dir = std::env::temp_dir().join(format!("fuck-360-upd-{}", std::process::id()));
+    fs::create_dir_all(&tmp_dir)?;
+    let tmp_exe = tmp_dir.join("fuck-360.exe.new");
+
+    let result = (|| -> Result<()> {
+        let sha_text = agent
+            .get(&sha_url)
+            .call()
+            .map_err(|e| anyhow!("下载校验文件失败: {e}"))?
+            .into_string()
+            .context("读取 SHA-256 文本失败")?;
+        let expected_sha = sha_text
+            .split_whitespace()
+            .next()
+            .ok_or_else(|| anyhow!("SHA-256 校验文件格式无效"))?
+            .to_ascii_lowercase();
+
+        let resp = agent
+            .get(&exe_url)
+            .call()
+            .map_err(|e| anyhow!("下载新版程序失败: {e}"))?;
+        let mut reader = resp.into_reader();
+        let mut out_file = fs::File::create(&tmp_exe)?;
+        io::copy(&mut reader, &mut out_file)?;
+        drop(out_file);
+
+        let actual_sha = compute_file_sha256(&tmp_exe)?.to_ascii_lowercase();
+        if actual_sha != expected_sha {
+            bail!("新版文件 SHA-256 校验不匹配（预期 {expected_sha}，实际 {actual_sha}）");
+        }
+
+        // 停止后台守护服务以解除对安装目录二进制的占用
+        let _ = pause_guard_service();
+
+        let current_exe = std::env::current_exe()?;
+        let target_exe = if paths.install_exe.exists() {
+            paths.install_exe.clone()
+        } else {
+            current_exe.clone()
+        };
+
+        replace_running_binary(&tmp_exe, &target_exe)?;
+        // 若当前双击运行的是另一处便携副本，也顺手同步更新
+        if current_exe != target_exe && current_exe.exists() {
+            let _ = replace_running_binary(&tmp_exe, &current_exe);
+        }
+
+        spawn_relaunch_helper(&target_exe, paths.install_exe.exists())?;
+        Ok(())
+    })();
+
+    let _ = fs::remove_dir_all(&tmp_dir);
+    result
+}
+
+/// Windows 允许对正在运行的 .exe 重命名为 .old，随后写入新文件
+fn replace_running_binary(new_file: &Path, target_exe: &Path) -> Result<()> {
+    if let Some(parent) = target_exe.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let backup = old_backup_path(target_exe);
+    if backup.exists() {
+        let _ = fs::remove_file(&backup);
+    }
+    if target_exe.exists() {
+        fs::rename(target_exe, &backup)
+            .with_context(|| format!("重命名旧版本失败: {}", target_exe.display()))?;
+    }
+    if let Err(e) = fs::copy(new_file, target_exe) {
+        // 回滚旧文件
+        let _ = fs::rename(&backup, target_exe);
+        return Err(anyhow!("写入新版本二进制失败: {e}"));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn spawn_relaunch_helper(target_exe: &Path, reinstall_service: bool) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    use std::process::Command;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    let exe = target_exe.display();
+    // 延迟约 1 秒等待当前旧面板释放单实例锁与托盘图标，随后刷新服务并拉起新版面板
+    let script = if reinstall_service {
+        format!(
+            "ping 127.0.0.1 -n 2 > nul & \"{exe}\" install & start \"\" \"{exe}\" --gui-no-elevate"
+        )
+    } else {
+        format!("ping 127.0.0.1 -n 2 > nul & start \"\" \"{exe}\" --gui-no-elevate")
+    };
+
+    Command::new("cmd")
+        .args(["/C", &script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .context("启动更新重启接力进程失败")?;
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn spawn_relaunch_helper(_target_exe: &Path, _reinstall_service: bool) -> Result<()> {
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn semver_parsing_and_comparison_work() {
+        assert_eq!(parse_semver("v0.4.0"), Some((0, 4, 0)));
+        assert_eq!(parse_semver("0.10.2-beta"), Some((0, 10, 2)));
+        assert!(is_newer_version("0.4.0", "0.5.0"));
+        assert!(is_newer_version("0.9.0", "v0.10.0"));
+        assert!(!is_newer_version("0.5.0", "0.5.0"));
+        assert!(!is_newer_version("0.5.0", "0.4.9"));
+    }
+}
