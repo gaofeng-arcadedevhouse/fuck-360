@@ -96,15 +96,23 @@ irm https://raw.githubusercontent.com/gaofeng-arcadedevhouse/fuck-360/main/insta
 > $env:FUCK360_DOWNLOAD_ONLY="1"; irm https://raw.githubusercontent.com/gaofeng-arcadedevhouse/fuck-360/main/install.ps1 | iex
 > ```
 
-### 方式二：手动下载单文件 Release
+### 方式二：直接双击打开图形控制面板（可视化操作）
 
-也可以直接从 [Releases 页面](https://github.com/gaofeng-arcadedevhouse/fuck-360/releases/latest) 下载 `fuck-360.exe`，右键以管理员身份打开终端执行：
+也可以直接从 [Releases 页面](https://github.com/gaofeng-arcadedevhouse/fuck-360/releases/latest) 下载 `fuck-360.exe`，**直接鼠标双击**即可自动弹出 UAC 授权并打开原生深色控制面板（无需记住任何命令行）：
+
+- 🟢 一眼查看后台守护服务（`Fuck360Guard`）是否正在运行、四层防线生效数量；
+- 🖱️ 一键开启永久防护 / 全盘扫描残留 / 一键彻底清除 / 卸载还原；
+- 🎯 **直接将任意可疑 `.exe` 拖入窗口**即可验明正身并一键拉黑其签名证书；
+- 📜 内置实时拦截日志与父进程溯源统计（关闭窗口不影响后台服务继续常驻）。
 
 > **提示**：由于个人开源项目未购买付费商业代码签名证书，通过浏览器直接下载 `.exe` 时 Windows 可能会弹出 SmartScreen 蓝窗，点 **“更多信息 → 仍要运行”**（或在 PowerShell 执行 `Unblock-File .\fuck-360.exe`）即可，或直接使用上方 PowerShell 一键安装方式。
 
-### 常用命令
+### 常用命令（终端同样完整支持）
 
 ```powershell
+# 0. 随时在终端打开图形控制面板
+fuck-360 ui
+
 # 1. 一键焊死大门（部署自身、写入 IFEO/目录锁、启动低开销 ETW 守护服务）
 fuck-360 install
 

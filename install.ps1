@@ -83,7 +83,7 @@ try {
     }
 
     Write-Host ""
-    Write-Host "[DONE] fuck-360 is ready! Try: fuck-360 status | fuck-360 scan | fuck-360 purge | fuck-360 logs" -ForegroundColor Green
+    Write-Host "[DONE] fuck-360 is ready! Run 'fuck-360 ui' for the control panel, or: fuck-360 status | scan | purge | logs" -ForegroundColor Green
 }
 finally {
     if (Test-Path $TmpDir) {

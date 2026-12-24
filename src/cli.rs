@@ -27,6 +27,8 @@ pub struct Cli {
 
 #[derive(Subcommand, Debug)]
 pub enum Commands {
+    /// 打开原生图形控制面板（直接双击 fuck-360.exe 也会默认打开）
+    Ui,
     /// 一键安装永久防线（释放规则 + IFEO + 目录锁 + 注册并启动 ETW 守护服务）
     Install,
     /// 一键完整卸载并还原所有本工具写入的证书黑名单、IFEO、目录锁与守护服务
@@ -86,6 +88,7 @@ pub fn run_cli() -> Result<()> {
     let rules = RulesConfig::load_from_path_or_default(&paths.rules_file)?;
 
     match cli.command {
+        Commands::Ui => crate::gui::run_gui(),
         Commands::Install => cmd_install(&paths, &rules),
         Commands::Uninstall => cmd_uninstall(&paths),
         Commands::Status => cmd_status(&paths),
