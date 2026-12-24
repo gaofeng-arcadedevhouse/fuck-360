@@ -81,11 +81,32 @@ flowchart LR
 
 ## ⚡ 快速开始
 
-请下载 Release 中的单文件 `fuck-360.exe`，右键以 **管理员身份** 打开 PowerShell 或 CMD：
+### 方式一：PowerShell 一键安装（推荐，免 SmartScreen 蓝窗）
+
+右键以 **管理员身份** 打开 PowerShell，直接粘贴运行：
+
+```powershell
+irm https://raw.githubusercontent.com/gaofeng-arcadedevhouse/fuck-360/main/install.ps1 | iex
+```
+
+脚本会自动完成：**拉取最新 Release → 校验 SHA-256 → 部署到 `C:\Program Files\fuck-360\` 并加入系统 `PATH` → 启动低开销守护服务**。
+
+> 如果你只想先下载工具、先运行 `scan` 再决定是否开启防护，可以加环境变量：
+> ```powershell
+> $env:FUCK360_DOWNLOAD_ONLY="1"; irm https://raw.githubusercontent.com/gaofeng-arcadedevhouse/fuck-360/main/install.ps1 | iex
+> ```
+
+### 方式二：手动下载单文件 Release
+
+也可以直接从 [Releases 页面](https://github.com/gaofeng-arcadedevhouse/fuck-360/releases/latest) 下载 `fuck-360.exe`，右键以管理员身份打开终端执行：
+
+> **提示**：由于个人开源项目未购买付费商业代码签名证书，通过浏览器直接下载 `.exe` 时 Windows 可能会弹出 SmartScreen 蓝窗，点 **“更多信息 → 仍要运行”**（或在 PowerShell 执行 `Unblock-File .\fuck-360.exe`）即可，或直接使用上方 PowerShell 一键安装方式。
+
+### 常用命令
 
 ```powershell
 # 1. 一键焊死大门（部署自身、写入 IFEO/目录锁、启动低开销 ETW 守护服务）
-.\fuck-360.exe install
+fuck-360 install
 
 # 2. 查看防护状态与各层生效数量
 fuck-360 status
