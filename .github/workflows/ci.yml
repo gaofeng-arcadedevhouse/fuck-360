@@ -1,0 +1,48 @@
+name: CI & Windows Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  test-unix:
+    name: Cross-Platform Core Tests (Ubuntu)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked || cargo test
+
+  build-windows:
+    name: Windows MSVC Check, Test & Release Binary
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run Tests
+        run: cargo test
+      - name: Build Release Binary
+        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Generate SHA256 Checksum
+        shell: pwsh
+        run: |
+          $bin = "target/x86_64-pc-windows-msvc/release/fuck-360.exe"
+          $hash = (Get-FileHash $bin -Algorithm SHA256).Hash.ToLower()
+          "$hash  fuck-360.exe" | Out-File -Encoding ascii "target/x86_64-pc-windows-msvc/release/fuck-360.exe.sha256"
+          Get-Content "target/x86_64-pc-windows-msvc/release/fuck-360.exe.sha256"
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuck-360-windows-x86_64
+          path: |
+            target/x86_64-pc-windows-msvc/release/fuck-360.exe
+            target/x86_64-pc-windows-msvc/release/fuck-360.exe.sha256

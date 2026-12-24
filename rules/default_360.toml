@@ -1,0 +1,230 @@
+# fuck-360 默认规则库（内置于二进制并可部署至 %ProgramData%\fuck-360\rules.toml）
+# 所有匹配均为大小写不敏感；遵循“签名/PE 精确匹配 + 白名单保护”，避免误伤无关软件。
+
+version = 1
+
+# L1: Authenticode 数字签名主体 / 组织名关键字（防改名、防换壳核心）
+signature_subjects = [
+    "beijing qihu technology",
+    "qihu 360 software",
+    "qihoo 360",
+    "beijing world star technology",
+    "beijing qifei xiangtong",
+    "chengdu qilu technology",
+    "奇虎",
+    "三六零",
+    "鲁大师",
+]
+
+# L1: 已知证书 SHA-1 指纹（40位十六进制，留空也可通过运行时动态捕获并拉黑）
+cert_sha1_thumbprints = []
+
+# L2: PE VersionInfo（CompanyName / ProductName / LegalCopyright）关键字
+pe_company_keywords = [
+    "360.cn",
+    "360safe",
+    "qihu",
+    "qihoo",
+    "beijing world star",
+    "奇虎",
+    "三六零",
+    "鲁大师",
+    "成都奇鲁",
+]
+
+pe_product_keywords = [
+    "360安全卫士",
+    "360杀毒",
+    "360安全浏览器",
+    "360极速浏览器",
+    "360压缩",
+    "360软件管家",
+    "360驱动大师",
+    "360桌面助手",
+    "360壁纸",
+    "360画报",
+    "360安全大脑",
+    "360 safe",
+    "360 total security",
+    "360 antivirus",
+    "360se",
+    "360chrome",
+    "360zip",
+    "360drvmgr",
+    "ludashi",
+    "鲁大师",
+]
+
+# 第 2 层：IFEO 映像劫持目标可执行文件名（仅精确文件名，不含路径）
+ifeo_executables = [
+    # 安全卫士与主动防御
+    "360Safe.exe",
+    "360Tray.exe",
+    "ZhuDongFangYu.exe",
+    "360rp.exe",
+    "360rps.exe",
+    "360LeakFixer.exe",
+    "360Inst.exe",
+    "360SafeInst.exe",
+    "360safe_setup.exe",
+    "SoftMgr.exe",
+    "SoftManager.exe",
+    "360SoftMgrS.exe",
+    "LiveUpdate360.exe",
+    "360U.exe",
+    "360bdoctor.exe",
+    # 360 杀毒
+    "360sd.exe",
+    "360sdrun.exe",
+    "360sdupd.exe",
+    "360sd_setup.exe",
+    # 360 安全浏览器与极速浏览器
+    "360se.exe",
+    "360se6.exe",
+    "360se_setup.exe",
+    "360Chrome.exe",
+    "360ChromeX.exe",
+    "360chrome_setup.exe",
+    "sesvc.exe",
+    # 360 压缩 / 驱动大师 / 壁纸 / 桌面 / 鲁大师
+    "360zip.exe",
+    "360zip_setup.exe",
+    "360DrvMgr.exe",
+    "360DrvMgr_setup.exe",
+    "360DayPop.exe",
+    "360DesktopLite.exe",
+    "360Wallpaper.exe",
+    "360HuaBao.exe",
+    "ComputerZ_CN.exe",
+    "ComputerZTray.exe",
+    "Ludashi_setup.exe",
+]
+
+# 第 3 层：经典默认安装路径占位（支持 %ProgramFiles% / %ProgramFiles(x86)% / %ProgramData% / %AppData% / %LocalAppData%）
+lock_directories = [
+    "%ProgramFiles(x86)%\\360",
+    "%ProgramFiles%\\360",
+    "%ProgramData%\\360safe",
+    "%ProgramData%\\360sd",
+    "%ProgramData%\\360se",
+    "%ProgramData%\\360Chrome",
+    "%ProgramData%\\360DrvMgr",
+    "%ProgramData%\\360Zip",
+    "%AppData%\\360Safe",
+    "%AppData%\\360se6",
+    "%AppData%\\360Zip",
+    "%LocalAppData%\\360Chrome",
+    "%LocalAppData%\\360ChromeX",
+    "%ProgramFiles(x86)%\\LuDaShi",
+    "%ProgramFiles%\\LuDaShi",
+]
+
+# 扫描与清理阶段匹配的服务名（精确名或前缀）
+service_names = [
+    "ZhuDongFangYu",
+    "360rp",
+    "360rps",
+    "360AntiHacker",
+    "360Box64",
+    "360Box",
+    "360Camera64",
+    "360FsFlt",
+    "360Hvm64",
+    "360Netmon",
+    "360qpesv64",
+    "360SelfProtection",
+    "360Sensor64",
+    "360avflt",
+    "BAPIDRV",
+    "DsArk",
+    "DsArk64",
+    "360reskit",
+    "360se6_Service",
+    "360ChromeService",
+    "360DrvMgrService",
+    "ComputerZLock",
+    "LudashiService",
+]
+
+# 明确具有内核级自我保护的驱动/服务名（命中则 purge 需走安全模式接力）
+self_protection_drivers = [
+    "360SelfProtection",
+    "360Box64",
+    "360Box",
+    "360FsFlt",
+    "360AntiHacker",
+    "360avflt",
+    "360Hvm64",
+    "DsArk",
+    "DsArk64",
+    "ZhuDongFangYu",
+]
+
+# System32\drivers 下待扫描/清除的驱动文件名
+driver_files = [
+    "360AntiHacker.sys",
+    "360AntiHacker64.sys",
+    "360avflt.sys",
+    "360Box.sys",
+    "360Box64.sys",
+    "360Camera64.sys",
+    "360FsFlt.sys",
+    "360Hvm64.sys",
+    "360netmon.sys",
+    "360qpesv64.sys",
+    "360reskit.sys",
+    "360SelfProtection.sys",
+    "360Sensor64.sys",
+    "BAPIDRV.sys",
+    "BAPIDRV64.sys",
+    "DsArk.sys",
+    "DsArk64.sys",
+]
+
+# 计划任务关键字（仅匹配路径/名称包含以下精确标识的任务）
+scheduled_task_keywords = [
+    "360safe",
+    "360se",
+    "360chrome",
+    "360sd",
+    "360drvmgr",
+    "360zip",
+    "360desktop",
+    "360wallpaper",
+    "ludashi",
+]
+
+# 卸载注册表项与启动项匹配关键字（DisplayName / Publisher / ValueName）
+registry_keywords = [
+    "360安全卫士",
+    "360杀毒",
+    "360安全浏览器",
+    "360极速浏览器",
+    "360压缩",
+    "360驱动大师",
+    "360软件管家",
+    "360桌面",
+    "360壁纸",
+    "360画报",
+    "360safe",
+    "360sd",
+    "360se",
+    "360chrome",
+    "360zip",
+    "360drvmgr",
+    "zhudongfangyu",
+    "ludashi",
+    "鲁大师",
+    "qihu 360",
+]
+
+# 白名单：防止误伤（路径/文件名包含以下关键字时直接放行）
+whitelist_keywords = [
+    "fuck-360",
+    "insta360",
+    "xbox360",
+    "office360",
+    "microsoft365",
+    "fusion360",
+    "dynamics365",
+]

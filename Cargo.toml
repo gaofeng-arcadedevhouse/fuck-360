@@ -1,0 +1,47 @@
+[package]
+name = "fuck-360"
+version = "0.1.0"
+edition = "2021"
+description = "轻量级 Rust Windows 常驻防护与清理工具：永久拦截 360 全系软件安装并支持已安装后一键彻底清除"
+license-file = "LICENSE"
+readme = "README.md"
+keywords = ["windows", "security", "blocker", "service", "etw"]
+categories = ["command-line-utilities", "os::windows-apis"]
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+hex = "0.4"
+pelite = "0.10"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+toml = "0.8"
+
+[target.'cfg(windows)'.dependencies]
+windows-service = "0.7"
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Diagnostics_Etw",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_Shutdown",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
