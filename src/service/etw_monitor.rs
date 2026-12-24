@@ -119,8 +119,8 @@ pub fn run_etw_monitor(
         let data =
             std::slice::from_raw_parts(rec.UserData as *const u8, rec.UserDataLength as usize);
         let pid = u32::from_le_bytes([data[0], data[1], data[2], data[3]]);
-        // UserData 布局: ProcessID(4) + CreateTime(8) + ParentProcessID(4)
-        let ppid = u32::from_le_bytes([data[12], data[13], data[14], data[15]]);
+        // Microsoft-Windows-Kernel-Process Event 1 中，EventHeader.ProcessId 跨版本稳定指向父进程 PID
+        let ppid = rec.EventHeader.ProcessId;
         if let Some(sender) = ETW_SENDER.get() {
             let _ = sender.try_send(ProcessStartMsg { pid, ppid });
         }
@@ -230,7 +230,12 @@ fn run_detection_worker(
         }
 
         let killed = terminate_process_tree(msg.pid);
-        let parent = build_parent_info_by_pid(msg.ppid);
+        let parent = if msg.ppid > 4 && msg.ppid != msg.pid {
+            build_parent_info_by_pid(msg.ppid)
+        } else {
+            crate::service::process_util::get_parent_process_info(msg.pid)
+                .unwrap_or_else(|| build_parent_info_by_pid(msg.ppid))
+        };
         let path_key = img_path.to_string_lossy().to_ascii_lowercase();
 
         // 动态捕获新签名证书并自动拉黑至本机 Disallowed 证书库

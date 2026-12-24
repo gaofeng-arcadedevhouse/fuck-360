@@ -88,7 +88,7 @@ pub fn run_cli() -> Result<()> {
     let rules = RulesConfig::load_from_path_or_default(&paths.rules_file)?;
 
     match cli.command {
-        Commands::Ui => crate::gui::run_gui(),
+        Commands::Ui => crate::gui::run_gui(false),
         Commands::Install => cmd_install(&paths, &rules),
         Commands::Uninstall => cmd_uninstall(&paths),
         Commands::Status => cmd_status(&paths),

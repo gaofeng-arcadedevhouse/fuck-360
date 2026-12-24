@@ -1,4 +1,5 @@
 pub mod acl_lock;
+pub mod autostart;
 pub mod cert_block;
 pub mod ifeo;
 
@@ -32,6 +33,7 @@ pub fn install_static_shields(
     let ifeo_applied = ifeo::install_ifeo(&rules.ifeo_executables, &paths.install_exe, state)?;
     let (dirs_locked, dirs_skipped_non_empty) =
         acl_lock::lock_directories(&rules.lock_directories, state)?;
+    let _ = autostart::enable_autostart(&paths.install_exe);
 
     Ok(ShieldInstallReport {
         ifeo_applied,
@@ -45,6 +47,7 @@ pub fn uninstall_static_shields(state: &mut ShieldState) -> Result<(usize, usize
     let certs = cert_block::unblock_all_managed_certs(state)?;
     let ifeos = ifeo::remove_ifeo(state)?;
     let dirs = acl_lock::unlock_all_directories(state)?;
+    let _ = autostart::disable_autostart();
     Ok((certs, ifeos, dirs))
 }
 

@@ -89,21 +89,21 @@ flowchart LR
 irm https://raw.githubusercontent.com/gaofeng-arcadedevhouse/fuck-360/main/install.ps1 | iex
 ```
 
-脚本会自动完成：**拉取最新 Release → 校验 SHA-256 → 部署到 `C:\Program Files\fuck-360\` 并加入系统 `PATH` → 启动低开销守护服务**。
+脚本会自动完成：**拉取最新 Release → 校验 SHA-256 → 部署到 `C:\Program Files\fuck-360\` 并加入系统 `PATH` → 启动守护服务、开启开机自启并默认打开控制面板与任务栏托盘**。
 
 > 如果你只想先下载工具、先运行 `scan` 再决定是否开启防护，可以加环境变量：
 > ```powershell
 > $env:FUCK360_DOWNLOAD_ONLY="1"; irm https://raw.githubusercontent.com/gaofeng-arcadedevhouse/fuck-360/main/install.ps1 | iex
 > ```
 
-### 方式二：直接双击打开图形控制面板（可视化操作）
+### 方式二：直接双击打开图形控制面板（可视化操作 + 任务栏托盘）
 
-也可以直接从 [Releases 页面](https://github.com/gaofeng-arcadedevhouse/fuck-360/releases/latest) 下载 `fuck-360.exe`，**直接鼠标双击**即可自动弹出 UAC 授权并打开原生深色控制面板（无需记住任何命令行）：
+也可以直接从 [Releases 页面](https://github.com/gaofeng-arcadedevhouse/fuck-360/releases/latest) 下载 `fuck-360.exe`，**直接鼠标双击**即可自动弹出 UAC 授权并打开清透浅色原生控制面板（无需记住任何命令行）：
 
-- 🟢 一眼查看后台守护服务（`Fuck360Guard`）是否正在运行、四层防线生效数量；
-- 🖱️ 一键开启永久防护 / 全盘扫描残留 / 一键彻底清除 / 卸载还原；
-- 🎯 **直接将任意可疑 `.exe` 拖入窗口**即可验明正身并一键拉黑其签名证书；
-- 📜 内置实时拦截日志与父进程溯源统计（关闭窗口不影响后台服务继续常驻）。
+- 侧边栏四分区：防护概览 / 拦截记录 / 深度清理 / 托盘与设置；
+- 后台服务独立运行 + **右下角系统托盘常驻**（关闭窗口自动收至任务栏托盘，开机静默自启）；
+- **直接将任意可疑 `.exe` 拖入窗口**即可验明正身并一键封禁其签名证书；
+- 内置实时拦截日志与父进程溯源统计。
 
 > **提示**：由于个人开源项目未购买付费商业代码签名证书，通过浏览器直接下载 `.exe` 时 Windows 可能会弹出 SmartScreen 蓝窗，点 **“更多信息 → 仍要运行”**（或在 PowerShell 执行 `Unblock-File .\fuck-360.exe`）即可，或直接使用上方 PowerShell 一键安装方式。
 

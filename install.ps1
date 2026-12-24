@@ -54,6 +54,8 @@ try {
         Stop-Service -Name "Fuck360Guard" -Force -ErrorAction SilentlyContinue
         Start-Sleep -Seconds 1
     }
+    Get-Process -Name "fuck-360" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 400
 
     New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null
     Copy-Item -Path $TmpExe -Destination $InstallExe -Force
@@ -76,14 +78,16 @@ try {
 
     if ($env:FUCK360_DOWNLOAD_ONLY -eq "1") {
         Write-Host "[4/4] Binary installed and PATH updated (skipped automatic shield install)." -ForegroundColor Green
-        Write-Host "      Next: run 'fuck-360 scan' or 'fuck-360 install'."
+        Write-Host "      Next: run 'fuck-360 ui', 'fuck-360 scan', or 'fuck-360 install'."
     } else {
-        Write-Host "[4/4] Enabling 4-layer shield and Windows Guard Service ..." -ForegroundColor Cyan
+        Write-Host "[4/4] Enabling 4-layer shield, Guard Service and tray autostart ..." -ForegroundColor Cyan
         & $InstallExe install
+        Write-Host "      Launching fuck-360 control panel and system tray ..." -ForegroundColor Cyan
+        Start-Process -FilePath $InstallExe -ArgumentList "--gui-no-elevate"
     }
 
     Write-Host ""
-    Write-Host "[DONE] fuck-360 is ready! Run 'fuck-360 ui' for the control panel, or: fuck-360 status | scan | purge | logs" -ForegroundColor Green
+    Write-Host "[DONE] fuck-360 is running! Control panel opened and tray icon pinned for startup." -ForegroundColor Green
 }
 finally {
     if (Test-Path $TmpDir) {

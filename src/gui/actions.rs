@@ -5,6 +5,7 @@ use crate::paths::AppPaths;
 use crate::purger::scanner::ScanReport;
 use crate::purger::{run_purge, run_scan, PurgeOutcome};
 use crate::service::{deploy_and_install_service, query_service_state, uninstall_service};
+use crate::shield::autostart::{disable_autostart, enable_autostart, is_autostart_enabled};
 use crate::shield::cert_block::block_cert_from_pe;
 use crate::shield::{
     install_static_shields, is_elevated, query_shield_status, uninstall_static_shields,
@@ -20,6 +21,7 @@ use std::thread;
 pub struct DashboardSnapshot {
     pub is_admin: bool,
     pub service_state: String,
+    pub autostart_enabled: bool,
     pub shield: ShieldStatusReport,
     pub events: Vec<InterceptEvent>,
     pub stats: LogStats,
@@ -43,12 +45,13 @@ pub fn collect_snapshot(paths: &AppPaths) -> DashboardSnapshot {
     let state = ShieldState::load(&paths.state_file).unwrap_or_default();
     let shield = query_shield_status(&state);
     let service_state = query_service_state();
-    let events = read_recent_events(paths, 120).unwrap_or_default();
+    let events = read_recent_events(paths, 150).unwrap_or_default();
     let stats = compute_stats(&events);
 
     DashboardSnapshot {
         is_admin: is_elevated(),
         service_state,
+        autostart_enabled: is_autostart_enabled(),
         shield,
         events,
         stats,
@@ -67,7 +70,7 @@ pub fn spawn_install(paths: AppPaths, tx: Sender<BgMessage>, ctx: egui::Context)
     thread::spawn(move || {
         let res = (|| -> anyhow::Result<String> {
             if !is_elevated() {
-                anyhow::bail!("需要管理员权限，请先点击右上角“获取管理员权限”按钮。");
+                anyhow::bail!("需要管理员权限，请点击顶部「获取管理员权限」按钮。");
             }
             paths.ensure_data_dirs()?;
             RulesConfig::materialize_if_missing(&paths.rules_file)?;
@@ -77,11 +80,36 @@ pub fn spawn_install(paths: AppPaths, tx: Sender<BgMessage>, ctx: egui::Context)
             let rep = install_static_shields(&paths, &rules, &mut state)?;
             state.save(&paths.state_file)?;
             Ok(format!(
-                "永久防线已启动！守护服务已上线，IFEO {} 项生效，锁定 {} 个目录（跳过 {} 个非空目录）。",
-                rep.ifeo_applied, rep.dirs_locked, rep.dirs_skipped_non_empty
+                "永久防护已开启：守护服务运行中，入口拦截 {} 项生效，已保护 {} 处默认目录，已启用开机托盘自启。",
+                rep.ifeo_applied, rep.dirs_locked
             ))
         })();
 
+        send_action_and_refresh(&paths, res, &tx, &ctx);
+    });
+}
+
+pub fn spawn_toggle_autostart(
+    paths: AppPaths,
+    enable: bool,
+    tx: Sender<BgMessage>,
+    ctx: egui::Context,
+) {
+    thread::spawn(move || {
+        let res = (|| -> anyhow::Result<String> {
+            if enable {
+                let target_exe = if paths.install_exe.exists() {
+                    paths.install_exe.clone()
+                } else {
+                    std::env::current_exe()?
+                };
+                enable_autostart(&target_exe)?;
+                Ok("已开启开机自启：重启登录桌面后将自动静默驻留任务栏托盘。".to_string())
+            } else {
+                disable_autostart()?;
+                Ok("已关闭托盘开机自启（后台拦截服务本身仍随系统自动运行）。".to_string())
+            }
+        })();
         send_action_and_refresh(&paths, res, &tx, &ctx);
     });
 }
@@ -90,14 +118,14 @@ pub fn spawn_uninstall(paths: AppPaths, tx: Sender<BgMessage>, ctx: egui::Contex
     thread::spawn(move || {
         let res = (|| -> anyhow::Result<String> {
             if !is_elevated() {
-                anyhow::bail!("需要管理员权限才能卸载服务并还原系统项。");
+                anyhow::bail!("需要管理员权限才能卸载守护服务并还原系统项。");
             }
             let mut state = ShieldState::load(&paths.state_file)?;
             let _ = uninstall_service();
             let (certs, ifeos, dirs) = uninstall_static_shields(&mut state)?;
             state.save(&paths.state_file)?;
             Ok(format!(
-                "已完成卸载还原：移出证书 {} 项，还原 IFEO {} 项，解除目录锁 {} 项。",
+                "已完整卸载并还原：移出证书 {} 项、还原入口拦截 {} 项、解除目录保护 {} 项并清除开机自启。",
                 certs, ifeos, dirs
             ))
         })();
@@ -116,13 +144,13 @@ pub fn spawn_scan(paths: AppPaths, tx: Sender<BgMessage>, ctx: egui::Context) {
             "全盘扫描完成：系统很干净，未发现 360 进程、服务或残留目录。".to_string()
         } else if report.needs_safeboot() {
             format!(
-                "发现 {} 处 360 组件，且检测到存活内核自保驱动 {:?}（清理将自动走安全模式接力）。",
+                "发现 {} 处 360 组件，且检测到运行中的内核自保驱动 {:?}，清理将自动走安全模式接力。",
                 report.total_items(),
                 report.active_self_protection_drivers
             )
         } else {
             format!(
-                "发现 {} 处 360 相关残留，可直接一键清除。",
+                "扫描完成：发现 {} 处 360 相关残留，可直接执行彻底清除。",
                 report.total_items()
             )
         };
@@ -145,14 +173,14 @@ pub fn spawn_purge(
     thread::spawn(move || {
         let res = (|| -> anyhow::Result<String> {
             if !is_elevated() {
-                anyhow::bail!("执行一键清除需要管理员权限，请先点击右上角提权。");
+                anyhow::bail!("执行彻底清除需要管理员权限，请先点击顶部提权按钮。");
             }
             let rules = RulesConfig::load_from_path_or_default(&paths.rules_file)?;
             let mut state = ShieldState::load(&paths.state_file)?;
             match run_purge(&paths, &rules, &mut state, true, force_safeboot, auto_reboot)? {
                 PurgeOutcome::AlreadyClean => Ok("系统很干净，无需清理。".to_string()),
                 PurgeOutcome::CompletedImmediately(s) => Ok(format!(
-                    "即时清除完成：服务 {}、进程 {}、驱动 {}、任务 {}、目录 {}、注册表 {}（受阻 {} 项）。",
+                    "即时清除完成：服务 {}、进程 {}、驱动 {}、计划任务 {}、目录 {}、注册表 {}（受阻 {} 项）。",
                     s.services_removed,
                     s.processes_killed,
                     s.drivers_removed,
@@ -166,12 +194,12 @@ pub fn spawn_purge(
                     auto_reboot,
                 } => Ok(if auto_reboot {
                     format!(
-                        "已安排安全模式自动接力清除（自保驱动 {:?}），系统即将重启并在清理完成后自动回到正常桌面。",
+                        "已配置安全模式接力清除（自保驱动 {:?}），系统即将重启并在清理完成后自动回到正常桌面。",
                         active_self_protection
                     )
                 } else {
                     format!(
-                        "已配置安全模式接力清除（自保驱动 {:?}），请保存文档后手动重启电脑生效。",
+                        "已配置安全模式接力清除（自保驱动 {:?}），请保存文件后手动重启电脑。",
                         active_self_protection
                     )
                 }),
@@ -189,12 +217,12 @@ pub fn spawn_inspect(paths: AppPaths, target: PathBuf, tx: Sender<BgMessage>, ct
         let result = inspect_binary(&target, &rules);
         let msg = if result.is_target {
             format!(
-                "【命中 360 规则】{} ({})",
+                "命中 360 规则：{} ({})",
                 target.display(),
                 result.reasons.join(", ")
             )
         } else {
-            format!("【安全放行】{} 未命中 360 规则", target.display())
+            format!("检测通过（安全放行）：{}", target.display())
         };
         let _ = tx.send(BgMessage::InspectFinished {
             path: target,
@@ -217,13 +245,13 @@ pub fn spawn_block_cert(
     thread::spawn(move || {
         let res = (|| -> anyhow::Result<String> {
             if !is_elevated() {
-                anyhow::bail!("写入本机 Disallowed 证书库需要管理员权限。");
+                anyhow::bail!("写入系统证书黑名单需要管理员权限。");
             }
             let mut state = ShieldState::load(&paths.state_file)?;
             match block_cert_from_pe(&target, &mut state)? {
                 Some(fp) => {
                     state.save(&paths.state_file)?;
-                    Ok(format!("已将该文件签名证书写入系统黑名单，SHA-1: {fp}"))
+                    Ok(format!("已将该文件签名证书加入系统黑名单，SHA-1: {fp}"))
                 }
                 None => anyhow::bail!("该文件未包含内嵌 Authenticode 签名证书。"),
             }
