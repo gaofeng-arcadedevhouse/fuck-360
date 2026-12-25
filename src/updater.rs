@@ -4,13 +4,24 @@ use crate::service::pause_guard_service;
 use crate::shield::is_elevated;
 use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 pub const GITHUB_REPO: &str = "gaofeng-arcadedevhouse/fuck-360";
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 更新完成后的重启形态（确保后台静默更新绝不突然弹窗打扰用户）
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RelaunchMode {
+    /// 前台可见窗口触发：重启服务并重新打开可见控制面板
+    ShowGui,
+    /// 隐藏在托盘中静默自动更新：重启服务并静默回到托盘
+    TrayHidden,
+    /// 后台 Windows Service 触发：仅重启守护服务，不拉起界面
+    ServiceOnly,
+}
 
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
@@ -22,6 +33,45 @@ pub struct UpdateInfo {
 #[derive(Deserialize)]
 struct GithubReleaseResp {
     tag_name: String,
+}
+
+/// 跨进程更新锁文件，防止 UI 与后台守护服务同时执行更新发生文件冲突
+struct UpdateLockGuard {
+    path: PathBuf,
+}
+
+impl UpdateLockGuard {
+    fn acquire(paths: &AppPaths) -> Result<Self> {
+        let _ = paths.ensure_data_dirs();
+        let lock_path = paths.data_dir.join("update.lock");
+
+        // 超过 5 分钟视为异常崩溃遗留死锁，自动回收
+        if let Ok(meta) = fs::metadata(&lock_path) {
+            if let Ok(modified) = meta.modified() {
+                if SystemTime::now()
+                    .duration_since(modified)
+                    .unwrap_or_default()
+                    > Duration::from_secs(300)
+                {
+                    let _ = fs::remove_file(&lock_path);
+                }
+            }
+        }
+
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&lock_path)
+            .map_err(|_| anyhow!("另一进程正在执行更新，已跳过本次重复操作"))?;
+
+        Ok(Self { path: lock_path })
+    }
+}
+
+impl Drop for UpdateLockGuard {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 /// 启动时静默清理上一次自更新重命名遗留的 .exe.old 文件
@@ -44,7 +94,7 @@ fn old_backup_path(exe: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// 解析类似 "v0.5.0" 或 "0.5.0" 的语义化版本号
+/// 解析类似 "v0.7.0" 或 "0.7.0" 的语义化版本号
 pub fn parse_semver(ver: &str) -> Option<(u32, u32, u32)> {
     let clean = ver.trim().trim_start_matches(['v', 'V']);
     let core = clean.split(['-', '+']).next()?;
@@ -113,12 +163,17 @@ fn fetch_tag_via_redirect(agent: &ureq::Agent) -> Result<String> {
     Ok(tag.to_string())
 }
 
-/// 下载指定 Release tag 的新版二进制，校验 SHA-256，执行 Windows 热替换并异步重启新版服务与面板
-pub fn download_and_apply_update(paths: &AppPaths, target_tag: &str) -> Result<()> {
+/// 下载指定 Release tag 的新版二进制，强校验 SHA-256，执行 Windows 热替换并按指定模式重启
+pub fn download_and_apply_update(
+    paths: &AppPaths,
+    target_tag: &str,
+    mode: RelaunchMode,
+) -> Result<()> {
     if !is_elevated() {
         bail!("在线更新需要管理员权限，请先点击「获取管理员权限」按钮。");
     }
 
+    let _lock = UpdateLockGuard::acquire(paths)?;
     let agent = build_agent()?;
     let base = format!("https://github.com/{GITHUB_REPO}/releases/download/{target_tag}");
     let exe_url = format!("{base}/fuck-360.exe");
@@ -155,8 +210,10 @@ pub fn download_and_apply_update(paths: &AppPaths, target_tag: &str) -> Result<(
             bail!("新版文件 SHA-256 校验不匹配（预期 {expected_sha}，实际 {actual_sha}）");
         }
 
-        // 停止后台守护服务以解除对安装目录二进制的占用
-        let _ = pause_guard_service();
+        // 仅非服务自身调用时先停止服务（若由服务自身触发，则交由接力脚本重启服务）
+        if mode != RelaunchMode::ServiceOnly {
+            let _ = pause_guard_service();
+        }
 
         let current_exe = std::env::current_exe()?;
         let target_exe = if paths.install_exe.exists() {
@@ -166,12 +223,11 @@ pub fn download_and_apply_update(paths: &AppPaths, target_tag: &str) -> Result<(
         };
 
         replace_running_binary(&tmp_exe, &target_exe)?;
-        // 若当前双击运行的是另一处便携副本，也顺手同步更新
         if current_exe != target_exe && current_exe.exists() {
             let _ = replace_running_binary(&tmp_exe, &current_exe);
         }
 
-        spawn_relaunch_helper(&target_exe, paths.install_exe.exists())?;
+        spawn_relaunch_helper(&target_exe, paths.install_exe.exists(), mode)?;
         Ok(())
     })();
 
@@ -193,7 +249,6 @@ fn replace_running_binary(new_file: &Path, target_exe: &Path) -> Result<()> {
             .with_context(|| format!("重命名旧版本失败: {}", target_exe.display()))?;
     }
     if let Err(e) = fs::copy(new_file, target_exe) {
-        // 回滚旧文件
         let _ = fs::rename(&backup, target_exe);
         return Err(anyhow!("写入新版本二进制失败: {e}"));
     }
@@ -201,19 +256,38 @@ fn replace_running_binary(new_file: &Path, target_exe: &Path) -> Result<()> {
 }
 
 #[cfg(windows)]
-fn spawn_relaunch_helper(target_exe: &Path, reinstall_service: bool) -> Result<()> {
+fn spawn_relaunch_helper(
+    target_exe: &Path,
+    reinstall_service: bool,
+    mode: RelaunchMode,
+) -> Result<()> {
     use std::os::windows::process::CommandExt;
     use std::process::Command;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     let exe = target_exe.display();
-    // 延迟约 1 秒等待当前旧面板释放单实例锁与托盘图标，随后刷新服务并拉起新版面板
-    let script = if reinstall_service {
-        format!(
-            "ping 127.0.0.1 -n 2 > nul & \"{exe}\" install & start \"\" \"{exe}\" --gui-no-elevate"
-        )
-    } else {
-        format!("ping 127.0.0.1 -n 2 > nul & start \"\" \"{exe}\" --gui-no-elevate")
+    let script = match mode {
+        RelaunchMode::ShowGui => {
+            if reinstall_service {
+                format!(
+                    "ping 127.0.0.1 -n 2 > nul & \"{exe}\" install & start \"\" \"{exe}\" --gui-no-elevate"
+                )
+            } else {
+                format!("ping 127.0.0.1 -n 2 > nul & start \"\" \"{exe}\" --gui-no-elevate")
+            }
+        }
+        RelaunchMode::TrayHidden => {
+            if reinstall_service {
+                format!(
+                    "ping 127.0.0.1 -n 2 > nul & \"{exe}\" install & start \"\" \"{exe}\" --tray"
+                )
+            } else {
+                format!("ping 127.0.0.1 -n 2 > nul & start \"\" \"{exe}\" --tray")
+            }
+        }
+        RelaunchMode::ServiceOnly => {
+            format!("ping 127.0.0.1 -n 2 > nul & net stop Fuck360Guard & \"{exe}\" install")
+        }
     };
 
     Command::new("cmd")
@@ -225,13 +299,18 @@ fn spawn_relaunch_helper(target_exe: &Path, reinstall_service: bool) -> Result<(
 }
 
 #[cfg(not(windows))]
-fn spawn_relaunch_helper(_target_exe: &Path, _reinstall_service: bool) -> Result<()> {
+fn spawn_relaunch_helper(
+    _target_exe: &Path,
+    _reinstall_service: bool,
+    _mode: RelaunchMode,
+) -> Result<()> {
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use tempfile::tempdir;
 
     #[test]
     fn semver_parsing_and_comparison_work() {
@@ -241,5 +320,15 @@ mod tests {
         assert!(is_newer_version("0.9.0", "v0.10.0"));
         assert!(!is_newer_version("0.5.0", "0.5.0"));
         assert!(!is_newer_version("0.5.0", "0.4.9"));
+    }
+
+    #[test]
+    fn update_lock_prevents_concurrent_updates() {
+        let dir = tempdir().unwrap();
+        let paths = AppPaths::from_roots(dir.path().join("bin"), dir.path().join("data"));
+        let g1 = UpdateLockGuard::acquire(&paths).unwrap();
+        assert!(UpdateLockGuard::acquire(&paths).is_err());
+        drop(g1);
+        assert!(UpdateLockGuard::acquire(&paths).is_ok());
     }
 }

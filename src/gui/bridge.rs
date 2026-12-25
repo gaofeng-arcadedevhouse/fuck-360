@@ -12,7 +12,7 @@ use crate::shield::{
     install_static_shields, is_elevated, query_shield_status, uninstall_static_shields,
 };
 use crate::state::ShieldState;
-use crate::updater::{check_for_updates, download_and_apply_update, UpdateInfo};
+use crate::updater::{check_for_updates, download_and_apply_update, RelaunchMode, UpdateInfo};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -87,6 +87,7 @@ pub struct UiSnapshotDto {
     pub is_admin: bool,
     pub service_state: String,
     pub autostart_enabled: bool,
+    pub auto_update_enabled: bool,
     pub minimize_to_tray: bool,
     pub ifeo_active: usize,
     pub ifeo_managed: usize,
@@ -164,6 +165,7 @@ pub fn collect_snapshot_dto(paths: &AppPaths, minimize_to_tray: bool) -> UiSnaps
         is_admin: is_elevated(),
         service_state: query_service_state(),
         autostart_enabled: is_autostart_enabled(),
+        auto_update_enabled: state.auto_update_enabled,
         minimize_to_tray,
         ifeo_active: sh.ifeo_active,
         ifeo_managed: sh.ifeo_managed,
@@ -325,12 +327,24 @@ pub fn do_toggle_autostart(paths: &AppPaths, enable: bool) -> anyhow::Result<Str
     }
 }
 
+pub fn do_toggle_auto_update(paths: &AppPaths, enable: bool) -> anyhow::Result<String> {
+    paths.ensure_data_dirs()?;
+    let mut state = ShieldState::load(&paths.state_file).unwrap_or_default();
+    state.auto_update_enabled = enable;
+    state.save(&paths.state_file)?;
+    if enable {
+        Ok("已开启自动更新：发现新版本时将自动校验并静默升级。".to_string())
+    } else {
+        Ok("已关闭自动更新：后续仅提示新版本，不会自动下载安装。".to_string())
+    }
+}
+
 pub fn do_check_update() -> anyhow::Result<UiUpdateDto> {
     check_for_updates().map(UiUpdateDto::from)
 }
 
-pub fn do_apply_update(paths: &AppPaths, tag: &str) -> anyhow::Result<()> {
-    download_and_apply_update(paths, tag)
+pub fn do_apply_update(paths: &AppPaths, tag: &str, mode: RelaunchMode) -> anyhow::Result<()> {
+    download_and_apply_update(paths, tag, mode)
 }
 
 #[cfg(test)]

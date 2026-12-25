@@ -89,6 +89,9 @@ pub enum Commands {
         /// 仅检查是否有新版本，不执行下载替换
         #[arg(long)]
         check_only: bool,
+        /// 开启或关闭后台自动更新（可选值: on / off）
+        #[arg(long)]
+        auto: Option<String>,
     },
 }
 
@@ -114,7 +117,7 @@ pub fn run_cli() -> Result<()> {
         Commands::Inspect { path } => cmd_inspect(&path, &rules),
         Commands::BlockCert { path } => cmd_block_cert(&paths, &path),
         Commands::Rules { init } => cmd_rules(&paths, &rules, init),
-        Commands::Update { check_only } => cmd_update(&paths, check_only),
+        Commands::Update { check_only, auto } => cmd_update(&paths, check_only, auto),
     }
 }
 
@@ -188,6 +191,14 @@ fn cmd_status(paths: &AppPaths) -> Result<()> {
         st.ifeo_active, st.ifeo_managed
     );
     println!("目录 ACL 占位锁        : {} 项", st.locked_dirs_managed);
+    println!(
+        "自动更新               : {}",
+        if state.auto_update_enabled {
+            "已开启（默认）"
+        } else {
+            "已关闭"
+        }
+    );
     println!("规则文件路径           : {}", paths.rules_file.display());
     println!("拦截日志路径           : {}", paths.text_log.display());
     Ok(())
@@ -444,7 +455,24 @@ fn cmd_rules(paths: &AppPaths, rules: &RulesConfig, init: bool) -> Result<()> {
     Ok(())
 }
 
-fn cmd_update(paths: &AppPaths, check_only: bool) -> Result<()> {
+fn cmd_update(paths: &AppPaths, check_only: bool, auto: Option<String>) -> Result<()> {
+    if let Some(mode) = auto {
+        let enable = match mode.to_ascii_lowercase().as_str() {
+            "on" | "true" | "1" => true,
+            "off" | "false" | "0" => false,
+            _ => bail!("无效的 --auto 参数 `{mode}`，请使用 `on` 或 `off`。"),
+        };
+        paths.ensure_data_dirs()?;
+        let mut state = ShieldState::load(&paths.state_file)?;
+        state.auto_update_enabled = enable;
+        state.save(&paths.state_file)?;
+        println!(
+            "[OK] 后台自动更新已{}。",
+            if enable { "开启" } else { "关闭" }
+        );
+        return Ok(());
+    }
+
     println!("正在查询 GitHub 最新版本...");
     let info = crate::updater::check_for_updates()?;
     if !info.has_update {
@@ -460,7 +488,11 @@ fn cmd_update(paths: &AppPaths, check_only: bool) -> Result<()> {
     }
     require_admin("update")?;
     println!("正在下载并校验 {} 更新包...", info.latest_tag);
-    crate::updater::download_and_apply_update(paths, &info.latest_tag)?;
+    crate::updater::download_and_apply_update(
+        paths,
+        &info.latest_tag,
+        crate::updater::RelaunchMode::ShowGui,
+    )?;
     println!("[OK] 更新已完成，正在重启新版守护服务与控制面板。");
     Ok(())
 }

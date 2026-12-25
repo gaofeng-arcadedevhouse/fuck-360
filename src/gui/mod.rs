@@ -17,12 +17,15 @@ pub enum UserEvent {
 pub fn run_gui(start_hidden: bool) -> Result<()> {
     use crate::gui::bridge::{
         build_embedded_html, collect_snapshot_dto, do_apply_update, do_block_cert, do_check_update,
-        do_inspect, do_install, do_pause_service, do_purge, do_scan, do_toggle_autostart,
-        do_uninstall, IpcRequest, LOGO_PNG_BYTES, WINDOW_TITLE,
+        do_inspect, do_install, do_pause_service, do_purge, do_scan, do_toggle_auto_update,
+        do_toggle_autostart, do_uninstall, IpcRequest, LOGO_PNG_BYTES, WINDOW_TITLE,
     };
     use crate::gui::tray::{TrayCommand, TrayController};
     use crate::paths::AppPaths;
     use crate::service::pause_guard_service;
+    use crate::shield::is_elevated;
+    use crate::state::ShieldState;
+    use crate::updater::RelaunchMode;
     use crate::win_ux::{
         acquire_single_instance_or_focus, open_folder_in_explorer, relaunch_as_admin,
         show_and_focus_current_window,
@@ -103,31 +106,53 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
 
     let tray_holder = TrayController::start(proxy.clone());
     let min_to_tray = Arc::new(AtomicBool::new(true));
+    let win_visible = Arc::new(AtomicBool::new(!start_hidden));
 
-    // 低频 10 秒后台刷新快照，窗口打开时保持日志与服务状态实时同步
+    // 低频后台刷新快照（每 10 秒）+ 每 6 小时自动静默检查更新（遵循 auto_update_enabled 开关）
     let tick_proxy = proxy.clone();
     let tick_paths = paths.clone();
     let tick_min = Arc::clone(&min_to_tray);
-    thread::spawn(move || loop {
-        thread::sleep(Duration::from_secs(10));
-        let dto = collect_snapshot_dto(&tick_paths, tick_min.load(Ordering::Relaxed));
-        if let Ok(json) = serde_json::to_string(&dto) {
-            if tick_proxy
-                .send_event(UserEvent::EvalJs(format!(
-                    "window.__APP_BRIDGE__&&window.__APP_BRIDGE__.onSnapshot({json});"
-                )))
-                .is_err()
-            {
-                break;
+    let tick_vis = Arc::clone(&win_visible);
+    thread::spawn(move || {
+        let mut secs_since_upd = 0u64;
+        loop {
+            thread::sleep(Duration::from_secs(10));
+            secs_since_upd += 10;
+            let dto = collect_snapshot_dto(&tick_paths, tick_min.load(Ordering::Relaxed));
+            if let Ok(json) = serde_json::to_string(&dto) {
+                if tick_proxy
+                    .send_event(UserEvent::EvalJs(format!(
+                        "window.__APP_BRIDGE__&&window.__APP_BRIDGE__.onSnapshot({json});"
+                    )))
+                    .is_err()
+                {
+                    break;
+                }
+            }
+            if secs_since_upd >= 6 * 3600 {
+                secs_since_upd = 0;
+                spawn_update_check(
+                    true,
+                    true,
+                    tick_paths.clone(),
+                    Arc::clone(&tick_vis),
+                    tick_proxy.clone(),
+                );
             }
         }
     });
 
-    fn show_window(win: &Window) {
+    fn show_window(win: &Window, vis_flag: &AtomicBool) {
+        vis_flag.store(true, Ordering::Relaxed);
         win.set_visible(true);
         win.set_minimized(false);
         win.set_focus();
         show_and_focus_current_window(WINDOW_TITLE);
+    }
+
+    fn hide_window(win: &Window, vis_flag: &AtomicBool) {
+        vis_flag.store(false, Ordering::Relaxed);
+        win.set_visible(false);
     }
 
     fn push_snapshot(paths: &AppPaths, min_flag: &AtomicBool, proxy: &EventLoopProxy<UserEvent>) {
@@ -164,13 +189,47 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
         });
     }
 
-    fn spawn_update_check(silent: bool, proxy: EventLoopProxy<UserEvent>) {
+    fn spawn_update_check(
+        silent: bool,
+        allow_auto_apply: bool,
+        paths: AppPaths,
+        vis_flag: Arc<AtomicBool>,
+        proxy: EventLoopProxy<UserEvent>,
+    ) {
         thread::spawn(move || match do_check_update() {
             Ok(info) => {
+                let has_update = info.has_update;
+                let latest_tag = info.latest_tag.clone();
                 if let Ok(json) = serde_json::to_string(&info) {
                     let _ = proxy.send_event(UserEvent::EvalJs(format!(
                         "window.__APP_BRIDGE__&&window.__APP_BRIDGE__.onUpdate({json},{silent});"
                     )));
+                }
+                if has_update && allow_auto_apply && is_elevated() {
+                    let auto_on = ShieldState::load(&paths.state_file)
+                        .map(|s| s.auto_update_enabled)
+                        .unwrap_or(true);
+                    if auto_on {
+                        let visible = vis_flag.load(Ordering::Relaxed);
+                        if visible {
+                            push_toast(
+                                true,
+                                &format!("检测到新版本 {latest_tag}，已开启自动更新，正在后台下载升级..."),
+                                &proxy,
+                            );
+                        }
+                        let mode = if visible {
+                            RelaunchMode::ShowGui
+                        } else {
+                            RelaunchMode::TrayHidden
+                        };
+                        if do_apply_update(&paths, &latest_tag, mode).is_ok() {
+                            if visible {
+                                push_toast(true, "更新校验通过，正在重启切换到新版本...", &proxy);
+                            }
+                            let _ = proxy.send_event(UserEvent::ExitNow);
+                        }
+                    }
                 }
             }
             Err(e) => {
@@ -191,7 +250,7 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                 ..
             } => {
                 if min_to_tray.load(Ordering::Relaxed) {
-                    window.set_visible(false);
+                    hide_window(&window, &win_visible);
                 } else {
                     *control_flow = ControlFlow::Exit;
                 }
@@ -203,7 +262,7 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::FileDropped(file)) => {
-                show_window(&window);
+                show_window(&window, &win_visible);
                 let p = paths.clone();
                 let px = proxy.clone();
                 thread::spawn(move || {
@@ -217,11 +276,11 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
             }
             Event::UserEvent(UserEvent::Tray(cmd)) => match cmd {
                 TrayCommand::ShowWindow => {
-                    show_window(&window);
+                    show_window(&window, &win_visible);
                     push_snapshot(&paths, &min_to_tray, &proxy);
                 }
                 TrayCommand::StartGuard => {
-                    show_window(&window);
+                    show_window(&window, &win_visible);
                     spawn_action(paths.clone(), Arc::clone(&min_to_tray), proxy.clone(), do_install);
                 }
                 TrayCommand::PauseGuard => {
@@ -233,7 +292,7 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                     );
                 }
                 TrayCommand::TriggerScan => {
-                    show_window(&window);
+                    show_window(&window, &win_visible);
                     let p = paths.clone();
                     let px = proxy.clone();
                     thread::spawn(move || {
@@ -246,9 +305,15 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                     });
                 }
                 TrayCommand::CheckUpdate => {
-                    show_window(&window);
+                    show_window(&window, &win_visible);
                     push_toast(true, "正在连接 GitHub 检查最新版本...", &proxy);
-                    spawn_update_check(false, proxy.clone());
+                    spawn_update_check(
+                        false,
+                        false,
+                        paths.clone(),
+                        Arc::clone(&win_visible),
+                        proxy.clone(),
+                    );
                 }
                 TrayCommand::QuitTrayOnly => {
                     *control_flow = ControlFlow::Exit;
@@ -268,7 +333,13 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                 match req.cmd.as_str() {
                     "ready" => {
                         push_snapshot(&paths, &min_to_tray, &proxy);
-                        spawn_update_check(true, proxy.clone());
+                        spawn_update_check(
+                            true,
+                            true,
+                            paths.clone(),
+                            Arc::clone(&win_visible),
+                            proxy.clone(),
+                        );
                     }
                     "refresh" => {
                         let p = paths.clone();
@@ -280,10 +351,10 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                         let _ = window.drag_window();
                     }
                     "minimize" => window.set_minimized(true),
-                    "hide_window" => window.set_visible(false),
+                    "hide_window" => hide_window(&window, &win_visible),
                     "close_window" => {
                         if min_to_tray.load(Ordering::Relaxed) {
-                            window.set_visible(false);
+                            hide_window(&window, &win_visible);
                         } else {
                             *control_flow = ControlFlow::Exit;
                         }
@@ -379,6 +450,19 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                             move |p| do_toggle_autostart(p, enable),
                         );
                     }
+                    "toggle_auto_update" => {
+                        let enable = req
+                            .payload
+                            .get("enable")
+                            .and_then(|v| v.as_bool())
+                            .unwrap_or(true);
+                        spawn_action(
+                            paths.clone(),
+                            Arc::clone(&min_to_tray),
+                            proxy.clone(),
+                            move |p| do_toggle_auto_update(p, enable),
+                        );
+                    }
                     "toggle_min_tray" => {
                         let enable = req
                             .payload
@@ -396,7 +480,13 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                             .get("silent")
                             .and_then(|v| v.as_bool())
                             .unwrap_or(false);
-                        spawn_update_check(silent, proxy.clone());
+                        spawn_update_check(
+                            silent,
+                            false,
+                            paths.clone(),
+                            Arc::clone(&win_visible),
+                            proxy.clone(),
+                        );
                     }
                     "apply_update" => {
                         if let Some(tag) = req.payload.get("tag").and_then(|v| v.as_str()) {
@@ -404,12 +494,14 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                             push_toast(true, &format!("正在下载并校验 {tag_s} 更新包..."), &proxy);
                             let p = paths.clone();
                             let px = proxy.clone();
-                            thread::spawn(move || match do_apply_update(&p, &tag_s) {
-                                Ok(()) => {
-                                    push_toast(true, "校验通过，正在重启切换到新版本...", &px);
-                                    let _ = px.send_event(UserEvent::ExitNow);
+                            thread::spawn(move || {
+                                match do_apply_update(&p, &tag_s, RelaunchMode::ShowGui) {
+                                    Ok(()) => {
+                                        push_toast(true, "校验通过，正在重启切换到新版本...", &px);
+                                        let _ = px.send_event(UserEvent::ExitNow);
+                                    }
+                                    Err(e) => push_toast(false, &format!("自动更新失败：{e}"), &px),
                                 }
-                                Err(e) => push_toast(false, &format!("自动更新失败：{e}"), &px),
                             });
                         }
                     }

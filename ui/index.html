@@ -13,7 +13,7 @@
       <div class="tb-brand">
         <img class="tb-logo" src="/*__INLINE_LOGO__*/" alt="logo" />
         <span class="tb-title">fuck-360</span>
-        <span class="tb-ver" id="tb-ver">v0.6.0</span>
+        <span class="tb-ver" id="tb-ver">v0.7.0</span>
       </div>
       <div class="tb-actions">
         <button class="icon-btn" id="btn-tb-update" title="检查更新">
@@ -238,13 +238,23 @@
           <div class="setting-group">
             <div class="setting-row">
               <div>
-                <div class="s-title">版本与在线更新 <span class="s-ver-tag" id="settings-cur-ver">v0.6.0</span></div>
+                <div class="s-title">版本与在线更新 <span class="s-ver-tag" id="settings-cur-ver">v0.7.0</span></div>
                 <div class="s-desc" id="settings-update-desc">通过 GitHub Releases 自动校验 SHA-256 并热替换重启升级</div>
               </div>
               <div class="s-ctrl">
                 <button class="btn-white btn-sm" id="btn-settings-check-update">检查更新</button>
                 <button class="btn-primary btn-sm hidden" id="btn-settings-upgrade">立即升级</button>
               </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="s-title">自动更新</div>
+                <div class="s-desc">默认开启：启动与后台每 6 小时静默检查新版本并自动升级；关闭后仅提示不自动下载</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chk-auto-update" checked />
+                <span class="slider"></span>
+              </label>
             </div>
           </div>
 

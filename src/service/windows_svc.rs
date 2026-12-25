@@ -104,7 +104,8 @@ fn run_service_lifecycle() -> Result<()> {
         let _ = run_etw_monitor(etw_paths, etw_rules, etw_stop);
     });
 
-    // 主循环：每 5 分钟执行一次静态防线防篡改自愈
+    // 主循环：每 5 分钟执行静态防线自愈，每 6 小时检查一次自动更新（仅在 auto_update_enabled 开启时执行）
+    let mut ticks_since_update: u32 = 70; // 启动约 10 分钟后做首次后台检查，随后每 6 小时（72 * 5min）一次
     loop {
         match shutdown_rx.recv_timeout(Duration::from_secs(300)) {
             Ok(()) | Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -114,6 +115,41 @@ fn run_service_lifecycle() -> Result<()> {
                         if healed > 0 {
                             let _ = state.save(&paths.state_file);
                         }
+                    }
+
+                    ticks_since_update = ticks_since_update.saturating_add(1);
+                    if state.auto_update_enabled && ticks_since_update >= 72 {
+                        ticks_since_update = 0;
+                        let upd_paths = paths.clone();
+                        std::thread::spawn(move || {
+                            if let Ok(info) = crate::updater::check_for_updates() {
+                                if info.has_update
+                                    && crate::updater::download_and_apply_update(
+                                        &upd_paths,
+                                        &info.latest_tag,
+                                        crate::updater::RelaunchMode::ServiceOnly,
+                                    )
+                                    .is_ok()
+                                {
+                                    let _ = record_event(
+                                        &upd_paths,
+                                        &InterceptEvent {
+                                            timestamp: Local::now(),
+                                            layer: InterceptLayer::System,
+                                            action: "AUTO_UPDATE_TRIGGERED".to_string(),
+                                            target_path: info.latest_tag,
+                                            target_pid: Some(std::process::id()),
+                                            sha256: None,
+                                            signer: None,
+                                            cert_sha1: None,
+                                            pe_product: None,
+                                            reason: "service_auto_update".to_string(),
+                                            parent: None,
+                                        },
+                                    );
+                                }
+                            }
+                        });
                     }
                 }
             }

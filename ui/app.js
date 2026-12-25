@@ -46,6 +46,7 @@
     $("settings-cur-ver").textContent = "v" + s.version;
     $("settings-paths").textContent = s.rules_file;
     $("chk-autostart").checked = !!s.autostart_enabled;
+    $("chk-auto-update").checked = s.auto_update_enabled !== false;
     $("chk-min-tray").checked = !!s.minimize_to_tray;
     $("admin-banner").classList.toggle("hidden", !!s.is_admin);
 
@@ -312,6 +313,7 @@
   $("btn-settings-check-update").onclick = () => { showToast("正在连接 GitHub 检查最新版本..."); ipc("check_update", { silent: false }); };
   $("btn-settings-upgrade").onclick = () => updateInfo && ipc("apply_update", { tag: updateInfo.latest_tag });
   $("chk-autostart").onchange = (e) => ipc("toggle_autostart", { enable: e.target.checked });
+  $("chk-auto-update").onchange = (e) => ipc("toggle_auto_update", { enable: e.target.checked });
   $("chk-min-tray").onchange = (e) => ipc("toggle_min_tray", { enable: e.target.checked });
   $("btn-open-data").onclick = () => ipc("open_data_dir");
   $("btn-open-logs").onclick = () => ipc("open_logs_dir");
