@@ -62,17 +62,21 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
     }
 }
 
-fn build_agent() -> ureq::Agent {
-    ureq::AgentBuilder::new()
-        .timeout_connect(Duration::from_secs(8))
+fn build_agent() -> Result<ureq::Agent> {
+    let tls = std::sync::Arc::new(
+        native_tls::TlsConnector::new().context("初始化系统原生 TLS 后端失败")?,
+    );
+    Ok(ureq::AgentBuilder::new()
+        .tls_connector(tls)
+        .timeout_connect(Duration::from_secs(10))
         .timeout_read(Duration::from_secs(30))
         .user_agent(&format!("fuck-360/{CURRENT_VERSION}"))
-        .build()
+        .build())
 }
 
 /// 查询 GitHub 最新 Release（优先 REST API，遇匿名限流时自动回退重定向 URL 解析）
 pub fn check_for_updates() -> Result<UpdateInfo> {
-    let agent = build_agent();
+    let agent = build_agent()?;
     let api_url = format!("https://api.github.com/repos/{GITHUB_REPO}/releases/latest");
 
     let latest_tag = match agent.get(&api_url).call() {
@@ -115,7 +119,7 @@ pub fn download_and_apply_update(paths: &AppPaths, target_tag: &str) -> Result<(
         bail!("在线更新需要管理员权限，请先点击「获取管理员权限」按钮。");
     }
 
-    let agent = build_agent();
+    let agent = build_agent()?;
     let base = format!("https://github.com/{GITHUB_REPO}/releases/download/{target_tag}");
     let exe_url = format!("{base}/fuck-360.exe");
     let sha_url = format!("{base}/fuck-360.exe.sha256");

@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>fuck-360</title>
+  <style>/*__INLINE_CSS__*/</style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 一体化无边框顶栏（参考 UU 远程浅灰清爽顶栏） -->
+    <header class="titlebar" id="titlebar">
+      <div class="tb-brand">
+        <img class="tb-logo" src="/*__INLINE_LOGO__*/" alt="logo" />
+        <span class="tb-title">fuck-360</span>
+        <span class="tb-ver" id="tb-ver">v0.6.0</span>
+      </div>
+      <div class="tb-actions">
+        <button class="icon-btn" id="btn-tb-update" title="检查更新">
+          <svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+          <span class="badge-dot hidden" id="update-dot">1</span>
+        </button>
+        <button class="icon-btn" id="btn-tb-logs" title="打开日志目录">
+          <svg viewBox="0 0 24 24"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        </button>
+        <div class="menu-wrap">
+          <button class="icon-btn" id="btn-tb-menu" title="快捷菜单">
+            <svg viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+          </button>
+          <div class="dropdown hidden" id="top-dropdown">
+            <button data-menu="start">开启 / 恢复后台防护</button>
+            <button data-menu="pause">暂停后台防护服务</button>
+            <button data-menu="update">检查版本更新</button>
+            <div class="dd-sep"></div>
+            <button data-menu="hide">隐藏到任务栏托盘</button>
+            <button data-menu="stop-exit" class="danger-text">停止服务并彻底退出</button>
+          </div>
+        </div>
+        <span class="tb-sep"></span>
+        <button class="icon-btn" id="btn-win-min" title="最小化">
+          <svg viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="icon-btn win-close" id="btn-win-close" title="隐藏到任务栏托盘">
+          <svg viewBox="0 0 24 24"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- 左侧清爽浅灰导航栏 -->
+      <aside class="sidebar">
+        <div class="nav-scroll">
+          <div class="nav-group-label">安全防护</div>
+          <button class="nav-item active" data-page="overview">
+            <span class="nav-bar"></span>
+            <svg viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span class="nav-text">防护概览</span>
+            <span class="nav-dot" id="nav-guard-dot"></span>
+          </button>
+          <button class="nav-item" data-page="logs">
+            <span class="nav-bar"></span>
+            <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+            <span class="nav-text">拦截记录</span>
+            <span class="nav-pill hidden" id="nav-log-count">0</span>
+          </button>
+
+          <div class="nav-group-label mt-16">系统工具</div>
+          <button class="nav-item" data-page="cleaner">
+            <span class="nav-bar"></span>
+            <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+            <span class="nav-text">深度清理</span>
+            <span class="nav-pill hidden" id="nav-scan-count">0</span>
+          </button>
+          <button class="nav-item" data-page="inspect">
+            <span class="nav-bar"></span>
+            <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+            <span class="nav-text">文件检测</span>
+          </button>
+        </div>
+
+        <div class="sidebar-footer">
+          <button class="nav-item compact" data-page="settings">
+            <span class="nav-bar"></span>
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="nav-text">设置</span>
+          </button>
+          <button class="power-btn" id="btn-sidebar-power" title="停止服务并彻底退出">
+            <svg viewBox="0 0 24 24"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+          </button>
+        </div>
+      </aside>
+
+      <!-- 右侧纯白主画布 -->
+      <main class="main-canvas">
+        <div class="admin-banner hidden" id="admin-banner">
+          <span>当前为普通只读权限，管理后台服务、证书黑名单与更新需要管理员权限。</span>
+          <button class="btn-amber" id="btn-elevate">获取管理员权限</button>
+        </div>
+
+        <div class="update-banner hidden" id="update-banner">
+          <span id="update-banner-text">发现新版本</span>
+          <button class="btn-primary btn-sm" id="btn-banner-upgrade">立即更新并重启</button>
+        </div>
+
+        <!-- 页面 1：防护概览（对标 UU 远程主屏清爽层次） -->
+        <section class="page active" id="page-overview">
+          <div class="hero-header">
+            <span class="status-capsule" id="status-capsule">
+              <i class="cap-dot"></i>
+              <span id="status-capsule-text">运行中</span>
+            </span>
+            <h1 class="hero-title" id="hero-title">本机实时防护</h1>
+            <button class="ghost-mini" id="btn-refresh-overview" title="刷新状态">
+              <svg viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
+            </button>
+          </div>
+
+          <!-- 通透淡蓝状态栏 -->
+          <div class="info-strip" id="info-strip">
+            <div class="strip-left">
+              <svg class="strip-icon" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              <span class="strip-strong" id="strip-status-label">四层防护已开启</span>
+              <span class="strip-detail" id="strip-detail">入口规则 37/37 · 封禁证书 0 张 · 目录保护 15 处</span>
+            </div>
+            <div class="strip-actions">
+              <button class="btn-white btn-sm" id="btn-toggle-service">暂停服务</button>
+              <button class="btn-white-danger btn-sm" id="btn-stop-exit">停止并退出</button>
+            </div>
+          </div>
+
+          <!-- UU 远程同款核心视觉舞台卡片 + 四等分快捷工具栏 -->
+          <div class="stage-card">
+            <div class="stage-visual" id="stage-visual">
+              <div class="stage-rings"></div>
+              <svg class="stage-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+              <div class="stage-caption" id="stage-caption">后台服务静默守护中 · 关闭窗口自动收至任务栏托盘</div>
+              <button class="btn-stage" id="btn-stage-primary">重新校验防线</button>
+            </div>
+            <div class="stage-toolbar">
+              <button class="tool-cell" data-goto="cleaner">
+                <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <span>深度扫描</span>
+              </button>
+              <button class="tool-cell" data-goto="inspect">
+                <svg viewBox="0 0 24 24"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                <span>文件验明正身</span>
+              </button>
+              <button class="tool-cell" data-goto="logs">
+                <svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+                <span id="tool-logs-label">拦截记录</span>
+              </button>
+              <button class="tool-cell" id="btn-tool-update">
+                <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                <span id="tool-update-label">检查更新</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- 极简四格实时指标行 -->
+          <div class="metrics-grid">
+            <div class="metric-box">
+              <div class="m-label">后台守护服务</div>
+              <div class="m-val" id="m-service">运行中</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">入口拦截规则</div>
+              <div class="m-val" id="m-ifeo">0 / 0</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">签名证书黑名单</div>
+              <div class="m-val" id="m-certs">0 张</div>
+            </div>
+            <div class="metric-box">
+              <div class="m-label">默认目录锁定</div>
+              <div class="m-val" id="m-dirs">0 处</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 页面 2：拦截记录 -->
+        <section class="page" id="page-logs">
+          <div class="page-head">
+            <div class="seg-group" id="log-filter-group">
+              <button class="seg active" data-filter="all">全部记录</button>
+              <button class="seg" data-filter="blocked">仅看拦截</button>
+              <button class="seg" data-filter="stats">父进程来源</button>
+            </div>
+            <div class="head-right">
+              <button class="btn-white btn-sm" id="btn-logs-refresh">刷新</button>
+              <button class="btn-white btn-sm" id="btn-logs-open">打开目录</button>
+            </div>
+          </div>
+          <div class="scroll-list" id="logs-container"></div>
+        </section>
+
+        <!-- 页面 3：深度清理 -->
+        <section class="page" id="page-cleaner">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">已安装 360 深度清理</h2>
+              <p class="page-sub">先扫描盘点，命中内核自保驱动时自动走 BitLocker 保护与安全模式拔除。</p>
+            </div>
+            <div class="head-right">
+              <button class="btn-white" id="btn-run-scan">全盘扫描</button>
+              <button class="btn-danger" id="btn-open-purge-modal">彻底清除</button>
+            </div>
+          </div>
+          <div class="scroll-list" id="scan-container">
+            <div class="empty-box">点击右上角「全盘扫描」，仅做只读盘点，绝不擅自删除文件。</div>
+          </div>
+        </section>
+
+        <!-- 页面 4：文件检测 -->
+        <section class="page" id="page-inspect">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">文件验明正身</h2>
+              <p class="page-sub">直接把任意可疑 .exe 拖入本窗口，或粘贴路径立即核验签名与 PE 元数据。</p>
+            </div>
+          </div>
+          <div class="drop-zone" id="drop-zone">
+            <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <div class="dz-title">将任意 .exe 安装包直接拖放到此处</div>
+            <div class="dz-sub">支持校验 Authenticode 叶子签名与 PE VersionInfo（改名换壳同样现原形）</div>
+          </div>
+          <div class="input-row">
+            <input type="text" id="inspect-path" placeholder="或手动粘贴路径，例如 C:\Downloads\setup.exe" />
+            <button class="btn-primary" id="btn-run-inspect">开始检测</button>
+            <button class="btn-white hidden" id="btn-block-cert">封禁此证书</button>
+          </div>
+          <div id="inspect-result-box"></div>
+        </section>
+
+        <!-- 页面 5：设置 -->
+        <section class="page" id="page-settings">
+          <h2 class="page-title mb-16">设置</h2>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="s-title">版本与在线更新 <span class="s-ver-tag" id="settings-cur-ver">v0.6.0</span></div>
+                <div class="s-desc" id="settings-update-desc">通过 GitHub Releases 自动校验 SHA-256 并热替换重启升级</div>
+              </div>
+              <div class="s-ctrl">
+                <button class="btn-white btn-sm" id="btn-settings-check-update">检查更新</button>
+                <button class="btn-primary btn-sm hidden" id="btn-settings-upgrade">立即升级</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="s-title">开机自动启动</div>
+                <div class="s-desc">登录 Windows 后静默驻留右下角任务栏托盘，不弹窗打扰</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chk-autostart" />
+                <span class="slider"></span>
+              </label>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="s-title">关闭窗口时最小化到托盘</div>
+                <div class="s-desc">点击右上角 × 收起至任务栏通知区域，左键点击托盘图标可随时恢复</div>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="chk-min-tray" checked />
+                <span class="slider"></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="setting-group">
+            <div class="setting-row">
+              <div>
+                <div class="s-title">规则与日志目录</div>
+                <div class="s-desc" id="settings-paths">C:\ProgramData\fuck-360\rules.toml</div>
+              </div>
+              <div class="s-ctrl">
+                <button class="btn-white btn-sm" id="btn-open-data">配置目录</button>
+                <button class="btn-white btn-sm" id="btn-open-logs">日志目录</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <div>
+                <div class="s-title danger-text">完整卸载并还原系统</div>
+                <div class="s-desc">停止并卸载守护服务，还原所有证书黑名单、入口规则、目录锁与开机自启</div>
+              </div>
+              <button class="btn-white-danger btn-sm" id="btn-open-uninstall-modal">卸载并还原</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- 居中确认弹窗 -->
+  <div class="modal-mask hidden" id="modal-mask">
+    <div class="modal-box">
+      <div class="modal-title" id="modal-title">确认操作</div>
+      <div class="modal-body" id="modal-body"></div>
+      <label class="modal-check hidden" id="modal-reboot-wrap">
+        <input type="checkbox" id="modal-auto-reboot" checked />
+        <span>检测到内核自保驱动时自动重启进入安全模式（推荐）</span>
+      </label>
+      <div class="modal-actions">
+        <button class="btn-white" id="btn-modal-cancel">取消</button>
+        <button class="btn-danger" id="btn-modal-confirm">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 顶部轻巧浮动提示 -->
+  <div class="toast hidden" id="toast"></div>
+
+  <script>/*__INLINE_JS__*/</script>
+</body>
+</html>

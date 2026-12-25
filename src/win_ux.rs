@@ -97,39 +97,6 @@ pub fn show_and_focus_current_window(window_title: &str) {
 #[cfg(not(windows))]
 pub fn show_and_focus_current_window(_window_title: &str) {}
 
-/// 原生 Win32 直接将本进程主窗口隐藏至后台托盘
-#[cfg(windows)]
-pub fn hide_current_window(window_title: &str) {
-    use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_HIDE};
-
-    if let Some(hwnd) = find_window_by_title_and_pid(window_title, Some(0)) {
-        unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn hide_current_window(_window_title: &str) {}
-
-/// 向本进程主窗口投递原生 WM_CLOSE 消息，使其走完正常退出与托盘图标清理流程
-#[cfg(windows)]
-pub fn post_close_to_current_window(window_title: &str) {
-    use windows::Win32::Foundation::{LPARAM, WPARAM};
-    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, ShowWindow, SW_SHOW, WM_CLOSE};
-
-    if let Some(hwnd) = find_window_by_title_and_pid(window_title, Some(0)) {
-        unsafe {
-            // 确保 winit 收到退出事件并正常释放 TrayIcon（消除任务栏残留图标）
-            let _ = ShowWindow(hwnd, SW_SHOW);
-            let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
-        }
-    }
-}
-
-#[cfg(not(windows))]
-pub fn post_close_to_current_window(_window_title: &str) {}
-
 /// 申请单实例锁；如果已有托盘/UI 实例在运行，则用原生 Win32 将其隐藏窗口唤起至前台
 #[cfg(windows)]
 pub fn acquire_single_instance_or_focus(window_title: &str) -> Option<SingleInstanceGuard> {

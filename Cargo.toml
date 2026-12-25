@@ -1,6 +1,6 @@
 [package]
 name = "fuck-360"
-version = "0.5.0"
+version = "0.6.0"
 edition = "2021"
 description = "轻量级 Rust Windows 常驻防护与清理工具：永久拦截 360 全系软件安装并支持已安装后一键彻底清除"
 license-file = "LICENSE"
@@ -12,9 +12,8 @@ categories = ["command-line-utilities", "os::windows-apis"]
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
-eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
 hex = "0.4"
-image = { version = "0.25", default-features = false, features = ["png"] }
+native-tls = "0.2"
 pelite = "0.10"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -23,8 +22,11 @@ toml = "0.8"
 ureq = { version = "2.12", default-features = false, features = ["native-tls", "json"] }
 
 [target.'cfg(windows)'.dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+tao = "0.30"
 tray-icon = "0.19"
 windows-service = "0.7"
+wry = "0.47"
 windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_Security",
