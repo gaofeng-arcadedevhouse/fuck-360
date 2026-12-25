@@ -40,15 +40,50 @@ impl RulesConfig {
         toml::from_str(DEFAULT_RULES_TOML).context("解析内置 default_360.toml 规则失败")
     }
 
-    /// 优先加载磁盘上的自定义 rules.toml，不存在则回退到内置规则
+    /// 优先加载磁盘上的自定义 rules.toml，若磁盘版本落后于内置版本则自动无损合并新增规则
     pub fn load_from_path_or_default(path: &Path) -> Result<Self> {
-        if path.exists() {
-            let content = fs::read_to_string(path)
-                .with_context(|| format!("读取规则文件失败: {}", path.display()))?;
-            toml::from_str(&content)
-                .with_context(|| format!("解析规则文件失败: {}", path.display()))
-        } else {
-            Self::load_default()
+        let builtin = Self::load_default()?;
+        if !path.exists() {
+            return Ok(builtin);
+        }
+        let content = fs::read_to_string(path)
+            .with_context(|| format!("读取规则文件失败: {}", path.display()))?;
+        let mut disk: Self = toml::from_str(&content)
+            .with_context(|| format!("解析规则文件失败: {}", path.display()))?;
+        if disk.version < builtin.version {
+            disk.merge_missing_from(&builtin);
+            if let Ok(updated) = toml::to_string_pretty(&disk) {
+                let _ = fs::write(path, updated);
+            }
+        }
+        Ok(disk)
+    }
+
+    /// 无损合并内置新增规则条目，保留用户所有自定义规则与白名单
+    pub fn merge_missing_from(&mut self, builtin: &Self) {
+        merge_vec_ci(&mut self.signature_subjects, &builtin.signature_subjects);
+        merge_vec_ci(
+            &mut self.cert_sha1_thumbprints,
+            &builtin.cert_sha1_thumbprints,
+        );
+        merge_vec_ci(&mut self.pe_company_keywords, &builtin.pe_company_keywords);
+        merge_vec_ci(&mut self.pe_product_keywords, &builtin.pe_product_keywords);
+        merge_vec_ci(&mut self.ifeo_executables, &builtin.ifeo_executables);
+        merge_vec_ci(&mut self.lock_directories, &builtin.lock_directories);
+        merge_vec_ci(&mut self.service_names, &builtin.service_names);
+        merge_vec_ci(
+            &mut self.self_protection_drivers,
+            &builtin.self_protection_drivers,
+        );
+        merge_vec_ci(&mut self.driver_files, &builtin.driver_files);
+        merge_vec_ci(
+            &mut self.scheduled_task_keywords,
+            &builtin.scheduled_task_keywords,
+        );
+        merge_vec_ci(&mut self.registry_keywords, &builtin.registry_keywords);
+        merge_vec_ci(&mut self.whitelist_keywords, &builtin.whitelist_keywords);
+        if builtin.version > self.version {
+            self.version = builtin.version;
         }
     }
 
@@ -148,6 +183,17 @@ impl RulesConfig {
     }
 }
 
+fn merge_vec_ci(dst: &mut Vec<String>, src: &[String]) {
+    for item in src {
+        if !dst
+            .iter()
+            .any(|existing| existing.eq_ignore_ascii_case(item))
+        {
+            dst.push(item.clone());
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,13 +201,35 @@ mod tests {
     #[test]
     fn default_rules_parse_and_match_correctly() {
         let rules = RulesConfig::load_default().unwrap();
-        assert_eq!(rules.version, 1);
+        assert_eq!(rules.version, 2);
         assert!(rules
             .matches_signature_subject("Beijing Qihu Technology Co., Ltd.")
             .is_some());
         assert!(rules.matches_pe_product("360安全浏览器").is_some());
         assert!(rules.matches_known_executable("360safe.exe"));
         assert!(rules.is_self_protection_driver("360SelfProtection"));
+        assert!(rules
+            .lock_directories
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(r"%AppData%\360huabao")));
+    }
+
+    #[test]
+    fn merge_rules_preserves_custom_and_adds_new_builtin() {
+        let builtin = RulesConfig::load_default().unwrap();
+        let mut old = builtin.clone();
+        old.version = 1;
+        old.lock_directories
+            .retain(|d| !d.to_ascii_lowercase().contains("360huabao"));
+        old.whitelist_keywords.push("my-custom-app".to_string());
+
+        old.merge_missing_from(&builtin);
+        assert_eq!(old.version, builtin.version);
+        assert!(old
+            .lock_directories
+            .iter()
+            .any(|d| d.eq_ignore_ascii_case(r"%AppData%\360huabao")));
+        assert!(old.is_whitelisted_text("my-custom-app"));
     }
 
     #[test]

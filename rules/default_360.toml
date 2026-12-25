@@ -1,7 +1,7 @@
 # fuck-360 默认规则库（内置于二进制并可部署至 %ProgramData%\fuck-360\rules.toml）
 # 所有匹配均为大小写不敏感；遵循“签名/PE 精确匹配 + 白名单保护”，避免误伤无关软件。
 
-version = 1
+version = 2
 
 # L1: Authenticode 数字签名主体 / 组织名关键字（防改名、防换壳核心）
 signature_subjects = [
@@ -113,6 +113,11 @@ lock_directories = [
     "%AppData%\\360Safe",
     "%AppData%\\360se6",
     "%AppData%\\360Zip",
+    "%AppData%\\360huabao",
+    "%AppData%\\360DayPop",
+    "%AppData%\\360Wallpaper",
+    "%AppData%\\360DesktopLite",
+    "%LocalAppData%\\360huabao",
     "%LocalAppData%\\360Chrome",
     "%LocalAppData%\\360ChromeX",
     "%ProgramFiles(x86)%\\LuDaShi",
@@ -191,6 +196,8 @@ scheduled_task_keywords = [
     "360zip",
     "360desktop",
     "360wallpaper",
+    "360huabao",
+    "360daypop",
     "ludashi",
 ]
 

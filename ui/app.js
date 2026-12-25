@@ -4,7 +4,7 @@
   let scanReport = null;
   let updateInfo = null;
   let lastInspect = null;
-  let logFilter = "all";
+  let logFilter = "blocked";
   let modalAction = null;
   let toastTimer = null;
 
@@ -50,13 +50,13 @@
     $("chk-min-tray").checked = !!s.minimize_to_tray;
     $("admin-banner").classList.toggle("hidden", !!s.is_admin);
 
-    // 侧边栏状态点与计数
+    // 侧边栏状态点与真实拦截次数角标（不把服务上线等系统日志计入拦截次数）
     $("nav-guard-dot").classList.toggle("off", !running);
-    const evCount = (s.events || []).length;
+    const blockedCount = (s.events || []).filter((e) => e.layer !== "SYSTEM").length;
     const logPill = $("nav-log-count");
-    logPill.textContent = evCount;
-    logPill.classList.toggle("hidden", evCount === 0);
-    $("tool-logs-label").textContent = evCount > 0 ? `拦截记录 (${evCount})` : "拦截记录";
+    logPill.textContent = blockedCount;
+    logPill.classList.toggle("hidden", blockedCount === 0);
+    $("tool-logs-label").textContent = blockedCount > 0 ? `拦截记录 (${blockedCount})` : "拦截记录";
 
     // 概览主状态
     $("status-capsule").classList.toggle("off", !running);
@@ -108,19 +108,35 @@
     const list = (state.events || [])
       .slice()
       .reverse()
-      .filter((e) => (logFilter === "blocked" ? e.layer !== "SYSTEM" : true));
+      .filter((e) => (logFilter === "system" ? e.layer === "SYSTEM" : e.layer !== "SYSTEM"));
 
     if (!list.length) {
-      box.innerHTML = `<div class="empty-box">暂无匹配的拦截或系统记录。</div>`;
+      const tip =
+        logFilter === "system"
+          ? "暂无系统运行日志。"
+          : "暂未捕获到 360 拦截记录，系统目前很清净。";
+      box.innerHTML = `<div class="empty-box">${tip}</div>`;
       return;
     }
+
+    const actionLabels = {
+      SERVICE_STARTED: "后台守护服务已上线",
+      AUTO_UPDATE_TRIGGERED: "已触发后台自动更新",
+      BLOCKED: "已阻断启动",
+    };
+    const reasonLabels = {
+      guard_service_online: "常驻保护正常运行中（非拦截事件）",
+      service_auto_update: "后台定时巡检检测到新版本并已自动升级",
+    };
 
     box.innerHTML = list
       .map((e) => {
         const cls =
           e.layer === "ETW" ? "tag-etw" : e.layer === "IFEO" ? "tag-ifeo" : e.layer === "SYSTEM" ? "tag-sys" : "tag-ok";
-        const tagText = { ETW: "实时拦截", IFEO: "入口拦截", CERT: "证书封禁", PURGE: "深度清理", SYSTEM: "系统服务" }[e.layer] || e.layer;
-        const meta = [`依据：${e.reason}`];
+        const tagText = { ETW: "实时拦截", IFEO: "入口拦截", CERT: "证书封禁", PURGE: "深度清理", SYSTEM: "服务运行" }[e.layer] || e.layer;
+        const actionText = actionLabels[e.action] || e.action;
+        const reasonText = reasonLabels[e.reason] || e.reason;
+        const meta = [e.layer === "SYSTEM" ? `说明：${reasonText}` : `依据：${reasonText}`];
         if (e.signer) meta.push(`签名：${e.signer}`);
         if (e.parent) meta.push(`父进程：${e.parent.name || "未知"} (PID ${e.parent.pid})`);
         return `
@@ -128,9 +144,9 @@
             <div class="log-top">
               <span class="tag ${cls}">${tagText}</span>
               <span class="log-time">${esc(e.time)}</span>
-              <span class="log-action">${esc(e.action)}</span>
+              <span class="log-action">${esc(actionText)}</span>
             </div>
-            <div class="log-path">${esc(e.target_path)}</div>
+            ${e.layer === "SYSTEM" ? "" : `<div class="log-path">${esc(e.target_path)}</div>`}
             <div class="log-meta">${esc(meta.join("  ·  "))}</div>
           </div>`;
       })

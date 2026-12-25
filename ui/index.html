@@ -13,7 +13,7 @@
       <div class="tb-brand">
         <img class="tb-logo" src="/*__INLINE_LOGO__*/" alt="logo" />
         <span class="tb-title">fuck-360</span>
-        <span class="tb-ver" id="tb-ver">v0.7.0</span>
+        <span class="tb-ver" id="tb-ver">v0.7.1</span>
       </div>
       <div class="tb-actions">
         <button class="icon-btn" id="btn-tb-update" title="检查更新">
@@ -181,9 +181,9 @@
         <section class="page" id="page-logs">
           <div class="page-head">
             <div class="seg-group" id="log-filter-group">
-              <button class="seg active" data-filter="all">全部记录</button>
-              <button class="seg" data-filter="blocked">仅看拦截</button>
-              <button class="seg" data-filter="stats">父进程来源</button>
+              <button class="seg active" data-filter="blocked">拦截记录</button>
+              <button class="seg" data-filter="stats">来源排行</button>
+              <button class="seg" data-filter="system">系统日志</button>
             </div>
             <div class="head-right">
               <button class="btn-white btn-sm" id="btn-logs-refresh">刷新</button>
@@ -238,7 +238,7 @@
           <div class="setting-group">
             <div class="setting-row">
               <div>
-                <div class="s-title">版本与在线更新 <span class="s-ver-tag" id="settings-cur-ver">v0.7.0</span></div>
+                <div class="s-title">版本与在线更新 <span class="s-ver-tag" id="settings-cur-ver">v0.7.1</span></div>
                 <div class="s-desc" id="settings-update-desc">通过 GitHub Releases 自动校验 SHA-256 并热替换重启升级</div>
               </div>
               <div class="s-ctrl">
