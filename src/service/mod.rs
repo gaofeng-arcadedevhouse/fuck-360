@@ -13,7 +13,7 @@ use std::fs;
 pub fn deploy_and_install_service(paths: &AppPaths) -> Result<()> {
     fs::create_dir_all(&paths.install_dir)?;
     let current = std::env::current_exe()?;
-    if current != paths.install_exe {
+    if !crate::updater::paths_refer_same_file(&current, &paths.install_exe) {
         // 若旧服务正在运行，先停止再替换二进制
         let _ = stop_service(SERVICE_NAME);
         fs::copy(&current, &paths.install_exe)?;
@@ -99,7 +99,7 @@ pub fn stop_service(name: &str) -> Result<()> {
     let service = manager.open_service(name, ServiceAccess::STOP | ServiceAccess::QUERY_STATUS)?;
     if service.query_status()?.current_state != ServiceState::Stopped {
         let _ = service.stop();
-        for _ in 0..20 {
+        for _ in 0..40 {
             std::thread::sleep(std::time::Duration::from_millis(250));
             if let Ok(st) = service.query_status() {
                 if st.current_state == ServiceState::Stopped {

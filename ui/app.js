@@ -122,11 +122,18 @@
     const actionLabels = {
       SERVICE_STARTED: "后台守护服务已上线",
       AUTO_UPDATE_TRIGGERED: "已触发后台自动更新",
+      UPDATE_HANDOFF_LAUNCHED: "已拉起新版接力升级",
+      UPDATE_COMPLETED: "应用自更新已完成",
+      UPDATE_FAILED: "应用更新失败",
       BLOCKED: "已阻断启动",
     };
     const reasonLabels = {
       guard_service_online: "常驻保护正常运行中（非拦截事件）",
       service_auto_update: "后台定时巡检检测到新版本并已自动升级",
+      handoff_spawned: "新版程序已接管重启与防线刷新流程",
+      "finish_update mode=gui": "已完成新版切换并重新打开控制面板",
+      "finish_update mode=tray": "已完成新版静默切换并驻留系统托盘",
+      "finish_update mode=service": "后台守护服务已完成新版静默升级",
     };
 
     box.innerHTML = list

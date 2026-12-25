@@ -41,8 +41,8 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
     use tao::window::{Icon, Window, WindowBuilder};
     use wry::{DragDropEvent, WebContext, WebViewBuilder};
 
-    let _single_instance = match acquire_single_instance_or_focus(WINDOW_TITLE) {
-        Some(g) => g,
+    let mut single_instance = match acquire_single_instance_or_focus(WINDOW_TITLE) {
+        Some(g) => Some(g),
         None => return Ok(()),
     };
 
@@ -104,17 +104,29 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
             )
         })?;
 
-    let tray_holder = TrayController::start(proxy.clone());
+    let mut tray_holder = TrayController::start(proxy.clone());
     let min_to_tray = Arc::new(AtomicBool::new(true));
     let win_visible = Arc::new(AtomicBool::new(!start_hidden));
 
-    // 低频后台刷新快照（每 10 秒）+ 每 6 小时自动静默检查更新（遵循 auto_update_enabled 开关）
+    // 启动后 2 秒快刷一次（承接自更新后后台拉起服务的状态变更），随后每 10 秒低频刷新 + 每 6 小时自动巡检
     let tick_proxy = proxy.clone();
     let tick_paths = paths.clone();
     let tick_min = Arc::clone(&min_to_tray);
     let tick_vis = Arc::clone(&win_visible);
     thread::spawn(move || {
-        let mut secs_since_upd = 0u64;
+        thread::sleep(Duration::from_secs(2));
+        let dto = collect_snapshot_dto(&tick_paths, tick_min.load(Ordering::Relaxed));
+        if let Ok(json) = serde_json::to_string(&dto) {
+            if tick_proxy
+                .send_event(UserEvent::EvalJs(format!(
+                    "window.__APP_BRIDGE__&&window.__APP_BRIDGE__.onSnapshot({json});"
+                )))
+                .is_err()
+            {
+                return;
+            }
+        }
+        let mut secs_since_upd = 2u64;
         loop {
             thread::sleep(Duration::from_secs(10));
             secs_since_upd += 10;
@@ -242,7 +254,6 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
 
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        let _keep_tray = &tray_holder;
 
         match event {
             Event::WindowEvent {
@@ -252,6 +263,8 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                 if min_to_tray.load(Ordering::Relaxed) {
                     hide_window(&window, &win_visible);
                 } else {
+                    tray_holder.take();
+                    single_instance.take();
                     *control_flow = ControlFlow::Exit;
                 }
             }
@@ -259,6 +272,8 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                 let _ = webview.evaluate_script(&js);
             }
             Event::UserEvent(UserEvent::ExitNow) => {
+                tray_holder.take();
+                single_instance.take();
                 *control_flow = ControlFlow::Exit;
             }
             Event::UserEvent(UserEvent::FileDropped(file)) => {
@@ -316,6 +331,8 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                     );
                 }
                 TrayCommand::QuitTrayOnly => {
+                    tray_holder.take();
+                    single_instance.take();
                     *control_flow = ControlFlow::Exit;
                 }
                 TrayCommand::StopGuardAndExit => {
@@ -356,11 +373,15 @@ pub fn run_gui(start_hidden: bool) -> Result<()> {
                         if min_to_tray.load(Ordering::Relaxed) {
                             hide_window(&window, &win_visible);
                         } else {
+                            tray_holder.take();
+                            single_instance.take();
                             *control_flow = ControlFlow::Exit;
                         }
                     }
                     "elevate" => {
                         if relaunch_as_admin("--gui-no-elevate") {
+                            tray_holder.take();
+                            single_instance.take();
                             *control_flow = ControlFlow::Exit;
                         }
                     }

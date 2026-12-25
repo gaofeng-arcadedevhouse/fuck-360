@@ -35,6 +35,7 @@ fn main() -> Result<()> {
             let app_paths = paths::AppPaths::default_paths();
             return shield::ifeo::handle_intercept_invocation(&app_paths, &args[2..]);
         }
+        "--finish-update" => return updater::handle_finish_update(&args[2..]),
         "--tray" => return gui::run_gui(true),
         "--gui-no-elevate" | "--gui" | "ui" => return gui::run_gui(false),
         _ => {}
